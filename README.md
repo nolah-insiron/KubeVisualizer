@@ -36,7 +36,7 @@ public record KubeNode(string Id, string Type, string Name, object Data);
 public record KubeEdge(string Source, string Target, string Relation, object? Data = null);
 ```
 
-- `backend/` - ASP.NET Core (net9.0), minimal APIs + SignalR. See `Kubernetes/` (cluster
+- `backend/` - ASP.NET Core (net11.0), minimal APIs + SignalR. See `Kubernetes/` (cluster
   access + watch loops), `Graph/` (translation to the graph model), `Hubs/` (live push),
   `Models/NodeData/` (the typed shape each resource kind's `Data` carries).
 - `frontend/` - React + TypeScript + Vite + React Flow + Tailwind + shadcn/ui. See
@@ -49,8 +49,8 @@ public record KubeEdge(string Source, string Target, string Relation, object? Da
 
 ## Prerequisites
 
-- [.NET SDK 9](https://dotnet.microsoft.com/download) (`dotnet --version`)
-- [Node.js 20+](https://nodejs.org) and npm (`node --version`)
+- [.NET SDK 11](https://dotnet.microsoft.com/download) (`dotnet --version`)
+- [Node.js 22.13+](https://nodejs.org) (current LTS: 26) and npm (`node --version`)
 - A working `kubectl` pointed at the cluster you want to visualize (`kubectl get pods`
   should work) - the backend uses the exact same kubeconfig.
 

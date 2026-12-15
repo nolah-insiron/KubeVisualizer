@@ -12,8 +12,8 @@
     "build": "npm run build --prefix frontend && dotnet publish backend -c Release -o backend/bin/publish"
   },
   "devDependencies": {
-    "concurrently": "^9.1.0",
-    "open-cli": "^8.0.0",
-    "wait-on": "^8.0.1"
+    "concurrently": "^10.1.0",
+    "open-cli": "^9.0.0",
+    "wait-on": "^9.5.1"
   }
 }
