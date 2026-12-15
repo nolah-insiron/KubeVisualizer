@@ -164,6 +164,21 @@ kubectl port-forward svc/kube-visualizer 8080:80
 Then open `http://localhost:8080`. The container serves the built frontend and the
 API from one process - there's nothing else to deploy.
 
+### Prebuilt images (CI)
+
+Every push to `main` and every `v*.*.*` tag is built by GitHub Actions
+(`.github/workflows/ci.yml`) as a multi-arch image (`linux/amd64` + `linux/arm64`)
+and pushed to GHCR:
+
+```bash
+docker pull ghcr.io/<owner>/kubevisualizer:main        # latest main
+docker pull ghcr.io/<owner>/kubevisualizer:sha-abc1234 # a specific commit
+docker pull ghcr.io/<owner>/kubevisualizer:1.2.3       # release tag v1.2.3 (also :1.2, :latest)
+```
+
+Pull requests run the same pipeline without pushing: backend build, frontend
+lint / type-check / build, and an image build.
+
 ### Required RBAC
 
 `k8s/clusterrole.yaml` grants a dedicated `kube-visualizer` ServiceAccount read-only
