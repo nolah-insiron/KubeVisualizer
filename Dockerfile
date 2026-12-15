@@ -31,4 +31,7 @@ EXPOSE 8080
 # The runtime image has no curl/wget, so the app probes itself (see Program.cs).
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD ["dotnet", "KubeVisualizer.Api.dll", "--healthcheck"]
+# Run as the non-root `app` user that the .NET images ship with (UID 1654). Numeric,
+# so Kubernetes can verify `runAsNonRoot` without resolving the user name.
+USER $APP_UID
 ENTRYPOINT ["dotnet", "KubeVisualizer.Api.dll"]
