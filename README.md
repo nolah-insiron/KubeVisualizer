@@ -164,6 +164,24 @@ kubectl port-forward svc/kube-visualizer 8080:80
 Then open `http://localhost:8080`. The container serves the built frontend and the
 API from one process - there's nothing else to deploy.
 
+### CI and prebuilt images
+
+- **CI** (`.github/workflows/ci.yml`) runs on every pull request and on `main`:
+  backend build, frontend lint / type-check / build, and an image build. It never
+  publishes anything.
+- **Release** (`.github/workflows/release.yml`) builds the multi-arch image
+  (`linux/amd64` + `linux/arm64`) and pushes it to GHCR. It runs the CI checks first.
+
+To cut a release, tag a commit on `main`:
+
+```bash
+git tag v1.2.3 && git push origin v1.2.3
+docker pull ghcr.io/<owner>/kubevisualizer:1.2.3   # also :1.2, :latest, :sha-<short>
+```
+
+The Release workflow can also be started manually (Actions -> Release -> Run workflow)
+to publish an unreleased commit; that image is tagged `:sha-<short>` only.
+
 ### Required RBAC
 
 `k8s/clusterrole.yaml` grants a dedicated `kube-visualizer` ServiceAccount read-only
