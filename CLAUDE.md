@@ -38,11 +38,12 @@ npm run build
 docker build -t kube-visualizer:latest .
 ```
 
-CI (`.github/workflows/ci.yml`) runs on every PR: backend build, frontend lint +
-type-check + build, and a Docker image build. On pushes to `main` and `v*.*.*` tags it
-also pushes a multi-arch (amd64 + arm64) image to `ghcr.io/<owner>/kubevisualizer`.
-The Dockerfile build stages run on `$BUILDPLATFORM` and cross-target `$TARGETARCH` -
-keep it that way so the arm64 image never needs QEMU.
+CI (`.github/workflows/ci.yml`) runs on every PR and on `main`: backend build, frontend
+lint + type-check + build, and a Docker image build. It never publishes. Images are
+pushed to `ghcr.io/<owner>/kubevisualizer` only by `.github/workflows/release.yml`
+(on `v*.*.*` tags or a manual run), which calls the CI workflow first and then builds
+a multi-arch (amd64 + arm64) image. The Dockerfile build stages run on `$BUILDPLATFORM`
+and cross-target `$TARGETARCH` - keep it that way so the arm64 image never needs QEMU.
 
 There is no test suite in this repo (no xUnit/Jest/Vitest configured) — verification
 is done by running the app against a real cluster (see README's fixture at

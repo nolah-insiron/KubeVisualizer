@@ -164,20 +164,23 @@ kubectl port-forward svc/kube-visualizer 8080:80
 Then open `http://localhost:8080`. The container serves the built frontend and the
 API from one process - there's nothing else to deploy.
 
-### Prebuilt images (CI)
+### CI and prebuilt images
 
-Every push to `main` and every `v*.*.*` tag is built by GitHub Actions
-(`.github/workflows/ci.yml`) as a multi-arch image (`linux/amd64` + `linux/arm64`)
-and pushed to GHCR:
+- **CI** (`.github/workflows/ci.yml`) runs on every pull request and on `main`:
+  backend build, frontend lint / type-check / build, and an image build. It never
+  publishes anything.
+- **Release** (`.github/workflows/release.yml`) builds the multi-arch image
+  (`linux/amd64` + `linux/arm64`) and pushes it to GHCR. It runs the CI checks first.
+
+To cut a release, tag a commit on `main`:
 
 ```bash
-docker pull ghcr.io/<owner>/kubevisualizer:main        # latest main
-docker pull ghcr.io/<owner>/kubevisualizer:sha-abc1234 # a specific commit
-docker pull ghcr.io/<owner>/kubevisualizer:1.2.3       # release tag v1.2.3 (also :1.2, :latest)
+git tag v1.2.3 && git push origin v1.2.3
+docker pull ghcr.io/<owner>/kubevisualizer:1.2.3   # also :1.2, :latest, :sha-<short>
 ```
 
-Pull requests run the same pipeline without pushing: backend build, frontend
-lint / type-check / build, and an image build.
+The Release workflow can also be started manually (Actions -> Release -> Run workflow)
+to publish an unreleased commit; that image is tagged `:sha-<short>` only.
 
 ### Required RBAC
 
