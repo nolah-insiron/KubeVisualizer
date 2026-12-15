@@ -37,16 +37,24 @@ else
 app.MapClusterEndpoints();
 app.MapHub<ClusterHub>("/hubs/cluster");
 
-app.MapGet("/api/debug/namespaces", async (IKubernetes client) =>
+if (app.Environment.IsDevelopment())
 {
-    var namespaces = await client.CoreV1.ListNamespaceAsync();
-    return Results.Ok(namespaces.Items.Select(n => n.Metadata.Name));
-});
+    // Debug helpers - never mapped outside Development (the first one hits the live
+    // Kubernetes API on every request).
+    app.MapGet("/api/debug/namespaces", async (IKubernetes client) =>
+    {
+        var namespaces = await client.CoreV1.ListNamespaceAsync();
+        return Results.Ok(namespaces.Items.Select(n => n.Metadata.Name));
+    });
 
-app.MapGet("/api/debug/counts", (ClusterSnapshot snapshot) => Results.Ok(snapshot.CountsSnapshot()));
-
-if (!app.Environment.IsDevelopment())
+    app.MapGet("/api/debug/counts", (ClusterSnapshot snapshot) => Results.Ok(snapshot.CountsSnapshot()));
+}
+else
 {
+    // Unknown /api and /hubs paths are real 404s - without this the SPA fallback below
+    // would answer them with index.html and a 200.
+    app.MapFallback("/api/{**path}", () => Results.NotFound());
+    app.MapFallback("/hubs/{**path}", () => Results.NotFound());
     app.MapFallbackToFile("index.html");
 }
 
