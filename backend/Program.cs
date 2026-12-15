@@ -4,6 +4,24 @@ using KubeVisualizer.Api.Graph;
 using KubeVisualizer.Api.Hubs;
 using KubeVisualizer.Api.Kubernetes;
 
+// `--healthcheck`: probe the already running instance and exit 0/1. Used by the
+// Dockerfile HEALTHCHECK, because the aspnet runtime image ships neither curl nor wget.
+if (args.Contains("--healthcheck"))
+{
+    var baseUrl = (Environment.GetEnvironmentVariable("ASPNETCORE_URLS") ?? "http://localhost:8080")
+        .Split(';')[0].Replace("+", "localhost").Replace("*", "localhost").TrimEnd('/');
+    try
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
+        using var response = await http.GetAsync($"{baseUrl}/api/health");
+        return response.IsSuccessStatusCode ? 0 : 1;
+    }
+    catch
+    {
+        return 1;
+    }
+}
+
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddSingleton<IKubernetes>(sp =>
@@ -59,3 +77,4 @@ else
 }
 
 app.Run();
+return 0;

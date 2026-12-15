@@ -28,5 +28,7 @@ WORKDIR /app
 COPY --from=backend-build /app ./
 ENV ASPNETCORE_URLS=http://+:8080
 EXPOSE 8080
-HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://localhost:8080/api/health || exit 1
+# The runtime image has no curl/wget, so the app probes itself (see Program.cs).
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD ["dotnet", "KubeVisualizer.Api.dll", "--healthcheck"]
 ENTRYPOINT ["dotnet", "KubeVisualizer.Api.dll"]
