@@ -153,3 +153,14 @@ be wrapped in a `<Command>` root (cmdk's `Input`/`List` need that context), and 
 `DropdownMenuCheckboxItem`/`DropdownMenuLabel` must live inside a `<DropdownMenuGroup>`
 — omitting either throws at runtime, not at compile time, so exercise new menu/command
 UI in a browser (e.g. via Playwright), not just `tsc`.
+
+### Dependency pins
+
+Everything tracks the latest stable release, except (re-check when upgrading):
+
+- `typescript` stays on 6.0.x — `typescript-eslint` does not support TypeScript 7 yet
+  (peer range `<6.1.0`). Bump once typescript-eslint adds support.
+- `reactflow` stays on v11 — the successor is the renamed `@xyflow/react` v12, which
+  needs an API migration (tracked in issue #15).
+- `global.json` pins the .NET SDK feature band (`rollForward: latestFeature`); keep it,
+  the `TargetFramework` and the Dockerfile `sdk`/`aspnet` image tags in step.

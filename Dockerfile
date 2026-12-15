@@ -1,14 +1,16 @@
 # Multi-stage build: frontend static assets get baked into the backend's wwwroot,
 # so the whole app ships as a single container/Deployment.
 
-FROM node:20-alpine AS frontend-build
+FROM node:26-alpine AS frontend-build
 WORKDIR /src/frontend
 COPY frontend/package*.json ./
 RUN npm install
 COPY frontend/ ./
 RUN npm run build
 
-FROM mcr.microsoft.com/dotnet/sdk:9.0 AS backend-build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS backend-build
+WORKDIR /src
+COPY global.json ./
 WORKDIR /src/backend
 COPY backend/*.csproj ./
 RUN dotnet restore
@@ -16,7 +18,7 @@ COPY backend/ ./
 COPY --from=frontend-build /src/frontend/dist ./wwwroot
 RUN dotnet publish -c Release -o /app --no-restore
 
-FROM mcr.microsoft.com/dotnet/aspnet:9.0 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS runtime
 WORKDIR /app
 COPY --from=backend-build /app ./
 ENV ASPNETCORE_URLS=http://+:8080
