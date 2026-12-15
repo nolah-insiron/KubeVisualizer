@@ -9,6 +9,8 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
   name: kube-visualizer-reader
+# Only the resources the backend actually lists/watches (ClusterWatchService) - add a
+# resource here only together with the code that reads it.
 rules:
   - apiGroups: [""]
     resources:
@@ -18,9 +20,7 @@ rules:
       - configmaps
       - secrets
       - nodes
-      - persistentvolumes
       - persistentvolumeclaims
-      - endpoints
     verbs: ["get", "list", "watch"]
   - apiGroups: ["apps"]
     resources:

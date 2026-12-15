@@ -16,10 +16,24 @@ spec:
         app: kube-visualizer
     spec:
       serviceAccountName: kube-visualizer
+      # The app talks to the Kubernetes API, so it needs its ServiceAccount token.
+      automountServiceAccountToken: true
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654   # `app` user of the .NET images ($APP_UID)
+        runAsGroup: 1654
+        fsGroup: 1654
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: kube-visualizer
           image: kube-visualizer:latest
           imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
           ports:
             - containerPort: 8080
           readinessProbe:
@@ -41,3 +55,10 @@ spec:
             limits:
               cpu: 500m
               memory: 256Mi
+          volumeMounts:
+            # The root filesystem is read-only; .NET only needs a writable /tmp.
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

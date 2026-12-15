@@ -188,13 +188,17 @@ to publish an unreleased commit; that image is tagged `:sha-<short>` only.
 (`get`/`list`/`watch`) access, cluster-wide, to:
 
 - core: `namespaces`, `pods`, `services`, `configmaps`, `secrets`, `nodes`,
-  `persistentvolumes`, `persistentvolumeclaims`, `endpoints`
+  `persistentvolumeclaims`
 - `apps`: `deployments`, `replicasets`
 - `networking.k8s.io`: `ingresses`
 
 This is intentionally the minimum needed to discover and render the resource kinds
 the app visualizes. It's cluster-scoped (`ClusterRole` + `ClusterRoleBinding`, not
 namespaced) because the tool's purpose is visualizing the whole cluster.
+
+The Deployment runs hardened: non-root (UID 1654, the `app` user of the .NET images),
+read-only root filesystem (only an `emptyDir` on `/tmp` is writable), no privilege
+escalation, all Linux capabilities dropped and the `RuntimeDefault` seccomp profile.
 
 **Security note on Secrets**: Kubernetes RBAC can't restrict a role to "read key
 names but not values" - that distinction exists only in this app's code. The graph
