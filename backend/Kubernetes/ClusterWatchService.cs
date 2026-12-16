@@ -21,6 +21,7 @@ public class ClusterWatchService(
     ClusterSnapshot snapshot,
     GraphCache graphCache,
     IHubContext<ClusterHub> hub,
+    ClusterSyncStatus syncStatus,
     ILogger<ClusterWatchService> logger)
     : BackgroundService
 {
@@ -98,6 +99,7 @@ public class ClusterWatchService(
 
         logger.LogInformation("Initial cluster state loaded: {Counts}", snapshot.CountsSnapshot());
         graphCache.Set(GraphBuilder.Build(snapshot));
+        syncStatus.MarkInitialGraphBuilt();
         logger.LogInformation("Initial graph built: {Nodes} nodes, {Edges} edges",
             graphCache.Current.Nodes.Count, graphCache.Current.Edges.Count);
 
@@ -152,6 +154,7 @@ public class ClusterWatchService(
                     ReplaceAll(store, result.Items);
                     resourceVersion = result.Metadata.ResourceVersion;
                     firstSync.TrySetResult();
+                    syncStatus.MarkHealthy(kind);
                 }
 
                 Exception? watchError = null;
@@ -159,6 +162,7 @@ public class ClusterWatchService(
                 {
                     resourceVersion = item.Metadata?.ResourceVersion ?? resourceVersion;
                     backoff = MinBackoff;
+                    syncStatus.MarkHealthy(kind);
                     if (type is WatchEventType.Bookmark or WatchEventType.Error) continue;
                     Apply(store, type, item);
                 }
@@ -166,6 +170,7 @@ public class ClusterWatchService(
                 if (watchError is not null) throw watchError;
                 // Normal end of the watch: go round again and watch from resourceVersion.
                 backoff = MinBackoff;
+                syncStatus.MarkHealthy(kind);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -176,6 +181,7 @@ public class ClusterWatchService(
                 // How the client reports that the API server closed the watch normally (it
                 // does so every few minutes). Not an error: watch again from resourceVersion.
                 backoff = MinBackoff;
+                syncStatus.MarkHealthy(kind);
             }
             catch (Exception ex) when (IsGone(ex))
             {
@@ -186,6 +192,7 @@ public class ClusterWatchService(
             catch (Exception ex)
             {
                 logger.LogWarning(ex, "{Kind} informer failed, relisting in {Delay}s", kind, backoff.TotalSeconds);
+                syncStatus.MarkFailing(kind);
                 resourceVersion = null;
                 try
                 {

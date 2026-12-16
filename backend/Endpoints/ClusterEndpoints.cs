@@ -9,8 +9,6 @@ public static class ClusterEndpoints
 {
     public static void MapClusterEndpoints(this WebApplication app)
     {
-        app.MapGet("/api/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
-
         app.MapGet("/api/cluster", (GraphCache cache) => Results.Ok(cache.Current));
 
         app.MapGet("/api/namespaces", (ClusterSnapshot snapshot) =>

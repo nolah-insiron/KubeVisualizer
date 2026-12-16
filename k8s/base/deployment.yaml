@@ -49,15 +49,17 @@ spec:
                   optional: true
           ports:
             - containerPort: 8080
+          # ready: initial cluster state loaded and no watch failing for over 2 minutes.
           readinessProbe:
             httpGet:
-              path: /api/health
+              path: /healthz/ready
               port: 8080
             initialDelaySeconds: 5
             periodSeconds: 10
+          # live: the process answers (an unreachable API server is not fixed by a restart).
           livenessProbe:
             httpGet:
-              path: /api/health
+              path: /healthz/live
               port: 8080
             initialDelaySeconds: 15
             periodSeconds: 20
