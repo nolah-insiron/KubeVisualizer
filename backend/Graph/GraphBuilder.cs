@@ -70,9 +70,14 @@ public static class GraphBuilder
 
         foreach (var deployment in deployments)
         {
+            // The current ReplicaSet is the one with the highest revision, not the newest:
+            // `kubectl rollout undo` scales an old ReplicaSet back up and gives it the next
+            // revision instead of creating a new one. Creation time breaks ties and covers
+            // ReplicaSets without the annotation.
             var latestRs = replicaSets
                 .Where(rs => RelationshipResolver.FindOwner(rs, deployments)?.Metadata.Uid == deployment.Metadata.Uid)
-                .OrderByDescending(rs => rs.Metadata.CreationTimestamp)
+                .OrderByDescending(RelationshipResolver.DeploymentRevision)
+                .ThenByDescending(rs => rs.Metadata.CreationTimestamp)
                 .FirstOrDefault();
 
             nodes.Add(BuildDeploymentNode(deployment, latestRs?.Metadata.Name));
@@ -143,7 +148,7 @@ public static class GraphBuilder
                     "mounts"));
             }
 
-            foreach (var claimName in RelationshipResolver.ScanPersistentVolumeClaimNames(pod.Spec))
+            foreach (var claimName in RelationshipResolver.ScanPersistentVolumeClaimNames(pod.Spec, pod.Metadata.Name))
             {
                 var claimExists = pvcs.Any(p => p.Metadata.Name == claimName && p.Metadata.NamespaceProperty == pod.Metadata.NamespaceProperty);
                 if (!claimExists) continue;
@@ -454,7 +459,7 @@ public static class GraphBuilder
                     .ToList());
         }).ToList();
 
-        var volumeMounts = pod.Spec.Containers
+        var volumeMounts = RelationshipResolver.AllContainers(pod.Spec)
             .SelectMany(c => (c.VolumeMounts ?? new List<V1VolumeMount>())
                 .Select(vm => new VolumeMountInfo(vm.Name, c.Name, vm.MountPath, vm.ReadOnlyProperty ?? false)))
             .ToList();

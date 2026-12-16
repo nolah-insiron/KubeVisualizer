@@ -54,10 +54,12 @@ internal static class K8s
         },
     };
 
-    public static V1ReplicaSet ReplicaSet(string name, string ns = Ns, V1Deployment? owner = null, DateTime? created = null)
+    public static V1ReplicaSet ReplicaSet(string name, string ns = Ns, V1Deployment? owner = null, DateTime? created = null, int? revision = null)
     {
         var meta = Meta("ReplicaSet", name, ns);
         meta.CreationTimestamp = created;
+        if (revision is not null)
+            meta.Annotations = new Dictionary<string, string> { ["deployment.kubernetes.io/revision"] = revision.Value.ToString() };
         if (owner is not null) meta.OwnerReferences = [OwnerRef("Deployment", owner.Metadata)];
         return new V1ReplicaSet { Metadata = meta, Spec = new V1ReplicaSetSpec { Replicas = 1 } };
     }
