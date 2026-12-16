@@ -69,8 +69,9 @@ the whole object in the snapshot, so tests that simulate a change should swap
 objects/collections rather than mutate them in place: node data shares label and
 annotation dictionaries with the k8s model.
 
-Everything else (the informers, auth, the frontend — no Jest/Vitest configured) is
-still verified by running the app against a real cluster (see README's fixture at
+Everything else (the informers' list/watch against a real API server, auth, the
+frontend — no Jest/Vitest configured) is still verified by running the app against a
+real cluster (see README's fixture at
 `fixtures/sample-app.yaml`).
 
 **Manifests** (`k8s/`): Kustomize. `base/` deploys into the `kube-visualizer`
