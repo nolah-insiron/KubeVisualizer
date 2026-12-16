@@ -25,12 +25,23 @@ export function SearchBox() {
     [nodes],
   )
 
+  function parentOf(node: (typeof nodes)[number]) {
+    return node.parentId ? nodes.find((n) => n.id === node.parentId) : undefined
+  }
+
   function selectNode(id: string) {
     const node = nodes.find((n) => n.id === id)
     if (!node) return
     const width = node.measured?.width ?? 240
     const height = node.measured?.height ?? 120
-    setCenter(node.position.x + width / 2, node.position.y + height / 2, {
+    // A node inside a namespace box is positioned relative to that box (parentId), while
+    // setCenter takes canvas coordinates: add the positions of the boxes around it.
+    let { x, y } = node.position
+    for (let parent = parentOf(node); parent; parent = parentOf(parent)) {
+      x += parent.position.x
+      y += parent.position.y
+    }
+    setCenter(x + width / 2, y + height / 2, {
       zoom: Math.max(getZoom(), 1),
       duration: 500,
     })
