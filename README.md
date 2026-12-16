@@ -368,6 +368,9 @@ Ingress host too.
   keys only; click the eye icon next to a key to fetch and reveal that value.
 - **Drag nodes** to rearrange them within a session (not persisted - reload resets
   to the auto-layout). Click a node to dim everything not directly connected to it.
+- **Which Node a pod runs on**: select a pod to draw a dotted line to its Node, or a
+  Node to draw the lines from all its pods. These links are hidden otherwise - one per
+  pod would bury the graph.
 - Namespaces render as large dashed containers; each namespace's contents are
   auto-laid-out left-to-right following ownership (Deployment → ReplicaSet → Pod)
   and reference (Service → Pod, Ingress → Service, Pod → ConfigMap/Secret) direction.

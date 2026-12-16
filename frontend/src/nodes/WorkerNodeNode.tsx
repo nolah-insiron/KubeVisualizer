@@ -1,4 +1,4 @@
-import type { NodeProps } from 'reactflow'
+import { Position, type NodeProps } from 'reactflow'
 import type { WorkerNodeData } from '@/api/types'
 import { RESOURCE_META } from './resourceMeta'
 import { NodeShell, FieldRow } from './shared/NodeShell'
@@ -17,7 +17,8 @@ export function WorkerNodeNode({ data, selected }: NodeProps<WorkerNodeFlowData>
       subtitle={<StatusBadge status={data.ready ? 'Ready' : 'NotReady'} />}
       selected={selected}
       dimmed={data.dimmed}
-      hasTarget={false}
+      targetPosition={Position.Top}
+      hasSource={false}
     >
       <FieldRow label="Internal IP" value={data.internalIP ?? '—'} />
       <FieldRow label="Kubelet" value={data.kubeletVersion} />

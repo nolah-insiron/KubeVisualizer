@@ -86,7 +86,11 @@ export function useVisibleGraph(): { nodes: Node[]; edges: Edge[] } {
     })
 
     const visibleEdges = [...edges, ...bridgeEdges].map((edge) => {
-      const hidden = hiddenIds.has(edge.source) || hiddenIds.has(edge.target)
+      // Every pod has a "scheduled-on" edge to its Node; drawn all at once they bury the
+      // graph, so only the selected pod's or Node's are shown.
+      const unselectedScheduling =
+        edge.data?.relation === 'scheduled-on' && edge.source !== selectedNodeId && edge.target !== selectedNodeId
+      const hidden = unselectedScheduling || hiddenIds.has(edge.source) || hiddenIds.has(edge.target)
       const dimmed = connected ? !(connected.has(edge.source) && connected.has(edge.target)) : false
       return { ...edge, hidden, style: { ...edge.style, opacity: dimmed ? 0.15 : (edge.style?.opacity ?? 1) } }
     })

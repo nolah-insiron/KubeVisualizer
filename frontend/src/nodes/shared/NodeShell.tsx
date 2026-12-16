@@ -13,6 +13,8 @@ interface NodeShellProps {
   children?: ReactNode
   hasTarget?: boolean
   hasSource?: boolean
+  /** Side the target handle sits on. Cards in the cluster-scoped lane, below the namespaces, take theirs on top. */
+  targetPosition?: Position
   width?: number
 }
 
@@ -33,6 +35,7 @@ export function NodeShell({
   children,
   hasTarget = true,
   hasSource = true,
+  targetPosition = Position.Left,
   width = 240,
 }: NodeShellProps) {
   return (
@@ -46,7 +49,7 @@ export function NodeShell({
       )}
     >
       {hasTarget && (
-        <Handle type="target" position={Position.Left} className="!h-2 !w-2 !border-0" style={{ background: accentVar }} />
+        <Handle type="target" position={targetPosition} className="!h-2 !w-2 !border-0" style={{ background: accentVar }} />
       )}
       {hasSource && (
         <Handle type="source" position={Position.Right} className="!h-2 !w-2 !border-0" style={{ background: accentVar }} />

@@ -212,7 +212,11 @@ a status re-check, and leaving the authenticated state resets the graph store.
    one-hop neighborhood, without touching the underlying store. It also **bridges**
    edges across a filtered-out intermediate node (e.g. when ReplicaSets are hidden —
    their default state — it synthesizes a direct Deployment→Pod edge) so hiding a
-   resource type never visually disconnects the graph.
+   resource type never visually disconnects the graph. `scheduled-on` edges (one per
+   pod) are hidden unless they touch the selected node; the Node card's target handle
+   is on top (`NodeShell`'s `targetPosition`) because its lane is below the namespaces.
+   A node component with `hasTarget`/`hasSource` off must never be the target/source of
+   an edge - React Flow then logs `error#008` per edge per render and draws nothing.
 5. `nodes/` has one custom React Flow component per resource type plus a shared
    `NodeShell`; `nodes/index.ts`'s `nodeTypes` map and `nodes/resourceMeta.tsx`'s
    icon/color table are keyed by the same `KubeNode.Type` strings as the backend.

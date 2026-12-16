@@ -48,7 +48,9 @@ export function edgeStyleFor(relation: EdgeRelation): Partial<Edge> {
       }
     case 'scheduled-on':
       return {
-        style: { stroke: 'var(--color-muted-foreground)', strokeWidth: 1, strokeDasharray: '1 4', opacity: 0.5 },
+        style: { stroke: 'var(--color-k8s-node)', strokeWidth: 1.25, strokeDasharray: '2 4' },
+        markerEnd: marker,
+        label: RELATION_LABEL[relation],
       }
   }
 }
