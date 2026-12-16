@@ -387,12 +387,14 @@ Ingress host too.
 - **Toolbar**: namespace filter, resource-type filter (checkboxes - everything is
   shown by default except ReplicaSets and pod-local Volumes, which mostly repeat what
   the Deployment and the Pod already say; hiding a type in the middle of an ownership
-  chain, e.g. Jobs, keeps its neighbours connected), search (`⌘K`), fit-view, refresh, a live
+  chain, e.g. Jobs, keeps its neighbours connected), search (`⌘K`), fit-view, reset layout, refresh, a live
   connection indicator, and sign out.
 - **Click any node** to open its details panel on the right. Secrets always show
   keys only; click the eye icon next to a key to fetch and reveal that value.
-- **Drag nodes** to rearrange them within a session (not persisted - reload resets
-  to the auto-layout). Click a node to dim everything not directly connected to it.
+- **Drag nodes** to rearrange them. A dragged node keeps its place across live
+  updates and reloads (stored in this browser's localStorage, per node id); the
+  toolbar's **Reset layout** button forgets all of them and returns to the auto-layout.
+  Click a node to dim everything not directly connected to it.
 - **Which Node a pod runs on**: select a pod to draw a dotted line to its Node, or a
   Node to draw the lines from all its pods. These links are hidden otherwise - one per
   pod would bury the graph.
