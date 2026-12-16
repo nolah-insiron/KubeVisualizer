@@ -13,6 +13,9 @@ import {
   LayoutGrid,
   CalendarClock,
   ListChecks,
+  Waypoints,
+  DoorOpen,
+  Split,
   type LucideIcon,
 } from 'lucide-react'
 import type { KubeNodeType } from '@/api/types'
@@ -28,6 +31,9 @@ export const RESOURCE_META: Record<KubeNodeType, { icon: LucideIcon; accent: str
   Pod: { icon: Box, accent: 'var(--color-k8s-pod)', label: 'Pod' },
   Service: { icon: Network, accent: 'var(--color-k8s-service)', label: 'Service' },
   Ingress: { icon: Globe, accent: 'var(--color-k8s-ingress)', label: 'Ingress' },
+  IngressRoute: { icon: Waypoints, accent: 'var(--color-k8s-ingressroute)', label: 'IngressRoute' },
+  Gateway: { icon: DoorOpen, accent: 'var(--color-k8s-gateway)', label: 'Gateway' },
+  HTTPRoute: { icon: Split, accent: 'var(--color-k8s-httproute)', label: 'HTTPRoute' },
   ConfigMap: { icon: FileText, accent: 'var(--color-k8s-configmap)', label: 'ConfigMap' },
   Secret: { icon: Lock, accent: 'var(--color-k8s-secret)', label: 'Secret' },
   Node: { icon: Server, accent: 'var(--color-k8s-node)', label: 'Node' },

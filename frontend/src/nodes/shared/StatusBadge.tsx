@@ -4,9 +4,9 @@ type Tone = 'good' | 'warn' | 'bad' | 'neutral'
 
 function toneFor(status: string): Tone {
   const s = status.toLowerCase()
-  if (['running', 'ready', 'active', 'bound', 'available', 'true', 'complete', 'succeeded', 'scheduled'].includes(s)) return 'good'
+  if (['running', 'ready', 'active', 'bound', 'available', 'true', 'complete', 'succeeded', 'scheduled', 'programmed'].includes(s)) return 'good'
   if (['pending', 'containercreating', 'progressing', 'terminating', 'suspended'].includes(s)) return 'warn'
-  if (['failed', 'crashloopbackoff', 'error', 'unknown', 'false', 'evicted'].includes(s)) return 'bad'
+  if (['failed', 'crashloopbackoff', 'error', 'unknown', 'false', 'evicted', 'not programmed'].includes(s)) return 'bad'
   return 'neutral'
 }
 

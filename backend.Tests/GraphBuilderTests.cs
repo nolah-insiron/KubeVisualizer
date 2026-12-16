@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using k8s.Models;
 using KubeVisualizer.Api.Graph;
+using KubeVisualizer.Api.Kubernetes.CustomResources;
 using KubeVisualizer.Api.Models;
 using KubeVisualizer.Api.Models.NodeData;
 
@@ -34,6 +35,9 @@ public class GraphBuilderTests
             K8s.Pod("web-7d9-abcde"),
             K8s.Service("web"),
             K8s.Ingress("web"),
+            K8s.IngressRoute("web"),
+            K8s.Gateway("public"),
+            K8s.HttpRoute("web"),
             K8s.ConfigMap("web-config"),
             K8s.Secret("web-secret"),
             K8s.Pvc("data")));
@@ -52,6 +56,9 @@ public class GraphBuilderTests
                 ["pod/shop/web-7d9-abcde"] = "Pod",
                 ["service/shop/web"] = "Service",
                 ["ingress/shop/web"] = "Ingress",
+                ["ingressroute/shop/web"] = "IngressRoute",
+                ["gateway/shop/public"] = "Gateway",
+                ["httproute/shop/web"] = "HTTPRoute",
                 ["configmap/shop/web-config"] = "ConfigMap",
                 ["secret/shop/web-secret"] = "Secret",
                 ["persistentvolumeclaim/shop/data"] = "PersistentVolumeClaim",
@@ -446,12 +453,15 @@ public class GraphBuilderTests
             }),
             K8s.Service(name),
             K8s.Ingress(name),
+            K8s.IngressRoute(name),
+            K8s.Gateway(name),
+            K8s.HttpRoute(name),
             K8s.ConfigMap(name),
             K8s.Secret(name),
             K8s.Pvc(name)));
 
-        // 15 objects + 3 synthetic Volume nodes.
-        Assert.Equal(18, graph.Nodes.Count);
+        // 18 objects + 3 synthetic Volume nodes.
+        Assert.Equal(21, graph.Nodes.Count);
         Assert.Equal(graph.Nodes.Count, graph.Nodes.Select(n => n.Id).Distinct().Count());
     }
 
@@ -613,6 +623,197 @@ public class GraphBuilderTests
             K8s.Ingress("no-rules")));
 
         Assert.Empty(graph.Edges);
+    }
+
+    // ---- Traefik IngressRoutes ----
+
+    [Fact]
+    public void Ingress_route_routes_to_its_services_once_each_also_across_namespaces()
+    {
+        var route = K8s.IngressRoute("web", services:
+        [
+            K8s.RouteService("web"),
+            K8s.RouteService("api", ns: "backend"),
+            // Not Kubernetes Services, or not there.
+            K8s.RouteService("api@internal", kind: "TraefikService"),
+            K8s.RouteService("missing"),
+            K8s.RouteService("web", ns: "elsewhere"),
+        ]);
+        route.Spec.Routes!.Add(new IngressRouteRule { Match = "PathPrefix(`/again`)", Services = [K8s.RouteService("web", port: 8080)] });
+
+        var graph = GraphBuilder.Build(K8s.Snapshot(
+            route,
+            K8s.Service("web"),
+            K8s.Service("api", ns: "backend"),
+            // A Service that happens to be named like the TraefikService must not be linked.
+            K8s.Service("api@internal")));
+
+        Assert.Equal(
+            [
+                new KubeEdge("ingressroute/shop/web", "service/backend/api", "routes"),
+                new KubeEdge("ingressroute/shop/web", "service/shop/web", "routes"),
+            ],
+            Sorted(graph.Edges));
+
+        var data = Data<IngressRouteNodeData>(graph, "ingressroute/shop/web");
+        Assert.Equal(["websecure"], data.EntryPoints);
+        Assert.Equal(["Host(`web.example.test`)", "PathPrefix(`/again`)"], data.Routes.Select(r => r.Match));
+        Assert.Equal(
+            [
+                new RouteBackendInfo("Service", "shop", "web", "80", null),
+                new RouteBackendInfo("Service", "backend", "api", "80", null),
+                new RouteBackendInfo("TraefikService", "shop", "api@internal", "80", null),
+                new RouteBackendInfo("Service", "shop", "missing", "80", null),
+                new RouteBackendInfo("Service", "elsewhere", "web", "80", null),
+            ],
+            data.Routes[0].Services);
+        Assert.Equal([new RouteBackendInfo("Service", "shop", "web", "8080", null)], data.Routes[1].Services);
+    }
+
+    [Fact]
+    public void Ingress_route_node_reports_tls_and_middlewares()
+    {
+        var route = K8s.IngressRoute("web", services: K8s.RouteService("web"));
+        route.Spec.Tls = new IngressRouteTls { SecretName = "web-tls", CertResolver = "letsencrypt" };
+        route.Spec.Routes![0].Priority = 10;
+        route.Spec.Routes[0].Middlewares = [new IngressRouteMiddleware { Name = "auth" }, new IngressRouteMiddleware { Name = "compress", Namespace = "traefik" }];
+
+        var data = Data<IngressRouteNodeData>(GraphBuilder.Build(K8s.Snapshot(route)), "ingressroute/shop/web");
+
+        Assert.Equal(("web-tls", "letsencrypt"), (data.TlsSecretName, data.TlsCertResolver));
+        Assert.Equal(10, data.Routes[0].Priority);
+        Assert.Equal(["auth", "compress"], data.Routes[0].Middlewares);
+    }
+
+    /// <summary>A custom resource is only as well-formed as its CRD schema demands: nothing but metadata must still build.</summary>
+    [Fact]
+    public void Route_kinds_without_a_spec_become_bare_nodes()
+    {
+        var ingressRoute = K8s.IngressRoute("empty");
+        ingressRoute.Spec = null!;
+        var gateway = K8s.Gateway("empty");
+        gateway.Spec = null!;
+        var httpRoute = K8s.HttpRoute("empty");
+        httpRoute.Spec = null!;
+
+        var graph = GraphBuilder.Build(K8s.Snapshot(ingressRoute, gateway, httpRoute));
+
+        Assert.Equal(3, graph.Nodes.Count);
+        Assert.Empty(graph.Edges);
+        Assert.Empty(Data<IngressRouteNodeData>(graph, "ingressroute/shop/empty").Routes);
+        Assert.Empty(Data<GatewayNodeData>(graph, "gateway/shop/empty").Listeners);
+        Assert.Empty(Data<HttpRouteNodeData>(graph, "httproute/shop/empty").Rules);
+    }
+
+    // ---- Gateway API ----
+
+    [Fact]
+    public void Gateway_routes_to_its_http_routes_which_route_to_their_services()
+    {
+        var graph = GraphBuilder.Build(K8s.Snapshot(
+            K8s.Gateway("public", ns: "infra"),
+            K8s.Gateway("internal"),
+            K8s.Service("web"),
+            K8s.Service("api", ns: "backend"),
+            K8s.HttpRoute("web",
+                parents: [K8s.Ref("public", ns: "infra"), K8s.Ref("internal")],
+                backends: [K8s.Ref("web", port: 80), K8s.Ref("api", ns: "backend", port: 8080), K8s.Ref("web", port: 81)])));
+
+        Assert.Equal(
+            [
+                new KubeEdge("gateway/infra/public", "httproute/shop/web", "routes"),
+                new KubeEdge("gateway/shop/internal", "httproute/shop/web", "routes"),
+                new KubeEdge("httproute/shop/web", "service/backend/api", "routes"),
+                new KubeEdge("httproute/shop/web", "service/shop/web", "routes"),
+            ],
+            Sorted(graph.Edges));
+
+        var data = Data<HttpRouteNodeData>(graph, "httproute/shop/web");
+        Assert.Equal(["web.example.test"], data.Hostnames);
+        Assert.Equal(
+            [new HttpRouteParentInfo("Gateway", "infra", "public", null), new HttpRouteParentInfo("Gateway", "shop", "internal", null)],
+            data.Parents);
+        var rule = Assert.Single(data.Rules);
+        Assert.Equal(["PathPrefix /"], rule.Matches);
+        Assert.Equal(
+            [
+                new RouteBackendInfo("Service", "shop", "web", "80", null),
+                new RouteBackendInfo("Service", "backend", "api", "8080", null),
+                new RouteBackendInfo("Service", "shop", "web", "81", null),
+            ],
+            rule.Backends);
+    }
+
+    [Fact]
+    public void Http_route_gets_no_edge_to_a_parent_or_backend_that_is_missing_or_of_another_kind()
+    {
+        var graph = GraphBuilder.Build(K8s.Snapshot(
+            K8s.Gateway("public"),
+            K8s.Service("web"),
+            K8s.HttpRoute("web",
+                parents:
+                [
+                    K8s.Ref("gone"),
+                    K8s.Ref("public", ns: "elsewhere"),
+                    // A mesh route attached to a Service that is named like the Gateway.
+                    K8s.Ref("public", kind: "Service", group: ""),
+                ],
+                backends:
+                [
+                    K8s.Ref("gone"),
+                    K8s.Ref("web", ns: "elsewhere"),
+                    // Another API group's backend that is named like the Service.
+                    K8s.Ref("web", kind: "ServiceImport", group: "multicluster.x-k8s.io"),
+                ])));
+
+        Assert.Empty(graph.Edges);
+        var data = Data<HttpRouteNodeData>(graph, "httproute/shop/web");
+        Assert.Equal(["Gateway", "Gateway", "Service.core"], data.Parents.Select(p => p.Kind));
+        Assert.Equal(["Service", "Service", "ServiceImport.multicluster.x-k8s.io"], data.Rules[0].Backends.Select(b => b.Kind));
+    }
+
+    [Fact]
+    public void Gateway_node_reports_its_listeners_addresses_and_programmed_state()
+    {
+        var programmed = K8s.Gateway("public");
+        programmed.Spec.Listeners!.Add(new GatewayListener { Name = "websecure", Port = 8443, Protocol = "HTTPS", Hostname = "*.example.test" });
+        programmed.Status = new GatewayStatus
+        {
+            Addresses = [new GatewayAddress { Value = "192.168.1.240" }],
+            Conditions = [new GatewayCondition { Type = "Accepted", Status = "True" }, new GatewayCondition { Type = "Programmed", Status = "True" }],
+        };
+        var rejected = K8s.Gateway("rejected");
+        rejected.Status = new GatewayStatus { Conditions = [new GatewayCondition { Type = "Programmed", Status = "False" }] };
+
+        var graph = GraphBuilder.Build(K8s.Snapshot(programmed, rejected, K8s.Gateway("new")));
+
+        var data = Data<GatewayNodeData>(graph, "gateway/shop/public");
+        Assert.Equal("traefik", data.GatewayClassName);
+        Assert.Equal(
+            [new GatewayListenerInfo("web", 8000, "HTTP", null), new GatewayListenerInfo("websecure", 8443, "HTTPS", "*.example.test")],
+            data.Listeners);
+        Assert.Equal(["192.168.1.240"], data.Addresses);
+        Assert.True(data.Programmed);
+        Assert.False(Data<GatewayNodeData>(graph, "gateway/shop/rejected").Programmed);
+        // No controller has picked it up yet.
+        Assert.Null(Data<GatewayNodeData>(graph, "gateway/shop/new").Programmed);
+    }
+
+    [Fact]
+    public void Http_route_matches_are_described_with_method_and_path()
+    {
+        var route = K8s.HttpRoute("web");
+        route.Spec.Rules![0].Matches =
+        [
+            new HttpRouteMatch { Path = new HttpRoutePathMatch { Type = "Exact", Value = "/health" }, Method = "GET" },
+            new HttpRouteMatch { Path = new HttpRoutePathMatch { Type = "PathPrefix", Value = "/api" } },
+            // Header-only match: every path.
+            new HttpRouteMatch(),
+        ];
+
+        var data = Data<HttpRouteNodeData>(GraphBuilder.Build(K8s.Snapshot(route)), "httproute/shop/web");
+
+        Assert.Equal(["GET Exact /health", "PathPrefix /api", "PathPrefix /"], data.Rules[0].Matches);
     }
 
     // ---- Node data ----

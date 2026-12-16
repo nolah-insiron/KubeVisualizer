@@ -1,0 +1,52 @@
+# Optional add-on to sample-app.yaml: routes to its api-service through Traefik's
+# IngressRoute and through the Gateway API. Needs both sets of CRDs - k3s has them out
+# of the box (it ships Traefik), on other clusters apply only the documents whose CRD
+# you have. The routes only have to exist to show up in the graph; whether they serve
+# traffic depends on your Traefik setup.
+# Apply with: kubectl apply -f fixtures/sample-app.yaml -f fixtures/sample-routes.yaml
+# Remove with: kubectl delete -f fixtures/sample-routes.yaml
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: api-route
+  namespace: learning
+spec:
+  entryPoints:
+    - web
+  routes:
+    - kind: Rule
+      match: Host(`api.learning.local`) && PathPrefix(`/v1`)
+      services:
+        - name: api-service
+          port: 80
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: learning-gateway
+  namespace: learning
+spec:
+  gatewayClassName: traefik
+  listeners:
+    - name: web
+      port: 8000
+      protocol: HTTP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: api-http-route
+  namespace: learning
+spec:
+  parentRefs:
+    - name: learning-gateway
+  hostnames:
+    - api.learning.local
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v2
+      backendRefs:
+        - name: api-service
+          port: 80

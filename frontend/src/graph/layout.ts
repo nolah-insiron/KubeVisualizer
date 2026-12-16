@@ -12,6 +12,9 @@ const NODE_WIDTH: Record<string, number> = {
   Pod: 260,
   Service: 240,
   Ingress: 240,
+  IngressRoute: 240,
+  Gateway: 240,
+  HTTPRoute: 240,
   ConfigMap: 220,
   Secret: 220,
   Node: 220,
@@ -49,6 +52,19 @@ function estimateHeight(node: Node): number {
     case 'Ingress': {
       const paths = (data.rules as { paths: unknown[] }[] | undefined)?.reduce((n, r) => n + r.paths.length, 0) ?? 1
       return BASE_HEIGHT + 60 + paths * 20
+    }
+    case 'IngressRoute': {
+      // Per route: one line for the match, one per service it sends traffic to.
+      const routes = (data.routes as { services: unknown[] }[] | undefined) ?? []
+      return BASE_HEIGHT + 40 + routes.reduce((n, r) => n + 20 + r.services.length * 18, 0)
+    }
+    case 'HTTPRoute': {
+      const rules = (data.rules as { backends: unknown[] }[] | undefined) ?? []
+      return BASE_HEIGHT + 40 + rules.reduce((n, r) => n + 20 + r.backends.length * 18, 0)
+    }
+    case 'Gateway': {
+      const listeners = (data.listeners as unknown[] | undefined)?.length ?? 1
+      return BASE_HEIGHT + 60 + listeners * 20
     }
     case 'ConfigMap':
     case 'Secret':

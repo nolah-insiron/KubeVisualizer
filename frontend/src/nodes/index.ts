@@ -9,6 +9,9 @@ import { JobNode } from './JobNode'
 import { PodNode } from './PodNode'
 import { ServiceNode } from './ServiceNode'
 import { IngressNode } from './IngressNode'
+import { IngressRouteNode } from './IngressRouteNode'
+import { GatewayNode } from './GatewayNode'
+import { HttpRouteNode } from './HttpRouteNode'
 import { ConfigMapNode } from './ConfigMapNode'
 import { SecretNode } from './SecretNode'
 import { WorkerNodeNode } from './WorkerNodeNode'
@@ -26,6 +29,9 @@ export const nodeTypes: NodeTypes = {
   Pod: PodNode,
   Service: ServiceNode,
   Ingress: IngressNode,
+  IngressRoute: IngressRouteNode,
+  Gateway: GatewayNode,
+  HTTPRoute: HttpRouteNode,
   ConfigMap: ConfigMapNode,
   Secret: SecretNode,
   Node: WorkerNodeNode,

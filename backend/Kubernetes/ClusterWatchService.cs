@@ -1,11 +1,14 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
 using System.Threading.Channels;
 using k8s;
 using k8s.Autorest;
 using k8s.Models;
 using KubeVisualizer.Api.Graph;
 using KubeVisualizer.Api.Hubs;
+using KubeVisualizer.Api.Kubernetes.CustomResources;
 using Microsoft.AspNetCore.SignalR;
 
 namespace KubeVisualizer.Api.Kubernetes;
@@ -28,11 +31,14 @@ public class ClusterWatchService(
     private static readonly TimeSpan MinBackoff = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan MaxBackoff = TimeSpan.FromSeconds(30);
 
+    /// <summary>How often an optional kind the cluster does not serve is looked for again.</summary>
+    private static readonly TimeSpan UnservedKindPollInterval = TimeSpan.FromMinutes(1);
+
     private readonly Channel<bool> _changeSignal = Channel.CreateBounded<bool>(
         new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
 
     /// <summary>Starts one kind's watch from <c>resourceVersion</c>, reporting Status errors (e.g. 410 Gone) to <c>onError</c>.</summary>
-    private delegate IAsyncEnumerable<(WatchEventType, TItem)> WatchFrom<TItem>(
+    internal delegate IAsyncEnumerable<(WatchEventType, TItem)> WatchFrom<TItem>(
         string resourceVersion, Action<Exception> onError, CancellationToken ct);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -96,6 +102,12 @@ public class ClusterWatchService(
                 (rv, onError, ct) => client.NetworkingV1.WatchListIngressForAllNamespacesAsync(
                     allowWatchBookmarks: true, resourceVersion: rv, onError: onError, cancellationToken: ct),
                 stoppingToken),
+            CustomResourceInformer("IngressRoute", snapshot.IngressRoutes,
+                IngressRoute.Group, IngressRoute.Version, IngressRoute.Plural, stoppingToken),
+            CustomResourceInformer("Gateway", snapshot.Gateways,
+                Gateway.Group, Gateway.Version, Gateway.Plural, stoppingToken),
+            CustomResourceInformer("HTTPRoute", snapshot.HttpRoutes,
+                HttpRoute.Group, HttpRoute.Version, HttpRoute.Plural, stoppingToken),
             Informer("ConfigMap", snapshot.ConfigMaps,
                 ct => client.CoreV1.ListConfigMapForAllNamespacesAsync(cancellationToken: ct),
                 (rv, onError, ct) => client.CoreV1.WatchListConfigMapForAllNamespacesAsync(
@@ -126,17 +138,56 @@ public class ClusterWatchService(
         await Task.WhenAll(informers.Select(i => i.Run).Append(RunBroadcastLoopAsync(stoppingToken)));
     }
 
-    private (Task Run, Task FirstSync) Informer<TList, TItem>(
+    /// <summary>
+    /// An informer for a kind that comes from a CRD, read through the custom-objects API
+    /// into a hand-written model. Always optional: the CRD may not be installed.
+    /// </summary>
+    private (Task Run, Task FirstSync) CustomResourceInformer<TItem>(
+        string kind,
+        ConcurrentDictionary<string, TItem> store,
+        string group,
+        string version,
+        string plural,
+        CancellationToken ct)
+        where TItem : IMetadata<V1ObjectMeta>
+    {
+        return Informer<CustomResourceList<TItem>, TItem>(kind, store,
+            c => client.CustomObjects.ListCustomObjectForAllNamespacesAsync<CustomResourceList<TItem>>(
+                group, version, plural, cancellationToken: c),
+            Watch,
+            ct,
+            optional: true);
+
+        // The custom-objects watch is untyped: every event carries the object as raw JSON.
+        async IAsyncEnumerable<(WatchEventType, TItem)> Watch(
+            string resourceVersion, Action<Exception> onError, [EnumeratorCancellation] CancellationToken c)
+        {
+            var events = client.CustomObjects.WatchListCustomObjectForAllNamespacesAsync(
+                group, version, plural,
+                allowWatchBookmarks: true, resourceVersion: resourceVersion, onError: onError, cancellationToken: c);
+
+            await foreach (var (type, item) in events)
+                yield return (type, KubernetesJson.Deserialize<TItem>((JsonElement)item));
+        }
+    }
+
+    /// <param name="optional">
+    /// The cluster may not serve this kind at all (a CRD that is not installed). Such a
+    /// kind counts as synced and healthy with an empty store, and is looked for again
+    /// every <see cref="UnservedKindPollInterval"/>.
+    /// </param>
+    internal (Task Run, Task FirstSync) Informer<TList, TItem>(
         string kind,
         ConcurrentDictionary<string, TItem> store,
         Func<CancellationToken, Task<TList>> list,
         WatchFrom<TItem> watch,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool optional = false)
         where TList : IItems<TItem>, IMetadata<V1ListMeta>
         where TItem : IMetadata<V1ObjectMeta>
     {
         var firstSync = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var run = RunInformerAsync(kind, store, list, watch, firstSync, ct);
+        var run = RunInformerAsync(kind, store, list, watch, firstSync, optional, ct);
         return (run, firstSync.Task);
     }
 
@@ -150,6 +201,10 @@ public class ClusterWatchService(
     /// 4. on 410 Gone (that history is no longer available) relist at once, on any other
     ///    error back off (1s doubling to 30s) and relist - a relist is the only way to
     ///    learn about objects deleted while the watch was down.
+    /// An optional kind the API server does not serve (404: its CRD is not installed) or
+    /// does not let this identity read (403: a ClusterRole older than the kind) is not a
+    /// failure: its store is emptied, it counts as synced and healthy, and it is tried
+    /// again every minute, so a CRD installed later shows up without a restart.
     /// </summary>
     private async Task RunInformerAsync<TList, TItem>(
         string kind,
@@ -157,12 +212,14 @@ public class ClusterWatchService(
         Func<CancellationToken, Task<TList>> list,
         WatchFrom<TItem> watch,
         TaskCompletionSource firstSync,
+        bool optional,
         CancellationToken ct)
         where TList : IItems<TItem>, IMetadata<V1ListMeta>
         where TItem : IMetadata<V1ObjectMeta>
     {
         string? resourceVersion = null;
         var backoff = MinBackoff;
+        HttpStatusCode? unservedBecause = null;
 
         while (!ct.IsCancellationRequested)
         {
@@ -175,6 +232,11 @@ public class ClusterWatchService(
                     resourceVersion = result.Metadata.ResourceVersion;
                     firstSync.TrySetResult();
                     syncStatus.MarkHealthy(kind);
+                    if (unservedBecause is not null)
+                    {
+                        logger.LogInformation("{Kind} is now available on this cluster", kind);
+                        unservedBecause = null;
+                    }
                 }
 
                 Exception? watchError = null;
@@ -203,6 +265,34 @@ public class ClusterWatchService(
                 backoff = MinBackoff;
                 syncStatus.MarkHealthy(kind);
             }
+            catch (Exception ex) when (optional && UnservedStatus(ex) is { } status)
+            {
+                // Say so once per cause, not once a minute.
+                if (unservedBecause != status)
+                {
+                    if (status == HttpStatusCode.NotFound)
+                        logger.LogInformation("{Kind} is not installed on this cluster; it is left out of the graph", kind);
+                    else
+                        logger.LogWarning(
+                            "Not allowed to list {Kind} ({Status}); it is left out of the graph. Re-apply the ClusterRole (k8s/base/clusterrole.yaml)",
+                            kind, (int)status);
+                    unservedBecause = status;
+                }
+
+                resourceVersion = null;
+                backoff = MinBackoff;
+                if (!store.IsEmpty) ReplaceAll(store, []);
+                firstSync.TrySetResult();
+                syncStatus.MarkHealthy(kind);
+                try
+                {
+                    await Task.Delay(UnservedKindPollInterval, ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+            }
             catch (Exception ex) when (IsGone(ex))
             {
                 logger.LogInformation("{Kind} watch: resourceVersion {ResourceVersion} is too old (410 Gone), relisting",
@@ -228,6 +318,14 @@ public class ClusterWatchService(
 
         firstSync.TrySetCanceled(ct);
     }
+
+    /// <summary>404 or 403 from the API server: this kind is not there for us to read.</summary>
+    private static HttpStatusCode? UnservedStatus(Exception ex) => ex switch
+    {
+        HttpOperationException { Response.StatusCode: HttpStatusCode.NotFound or HttpStatusCode.Forbidden } http => http.Response.StatusCode,
+        KubernetesException { Status.Code: (int)HttpStatusCode.NotFound or (int)HttpStatusCode.Forbidden } k8s => (HttpStatusCode)k8s.Status.Code!.Value,
+        _ => null,
+    };
 
     private static bool IsGone(Exception ex) => ex switch
     {
