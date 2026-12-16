@@ -41,7 +41,8 @@ public record KubeEdge(string Source, string Target, string Relation, object? Da
   access + watch loops), `Graph/` (translation to the graph model), `Hubs/` (live push),
   `Models/NodeData/` (the typed shape each resource kind's `Data` carries).
 - `backend.Tests/` - xUnit tests for the graph logic in `backend/Graph/` (relationship
-  resolution, graph building, diffing). They run on hand-built `k8s.Models` objects, so
+  resolution, graph building, diffing) and for the live-update broadcast. They run on
+  hand-built `k8s.Models` objects, so
   no cluster is needed.
 - `frontend/` - React + TypeScript + Vite + React Flow + Tailwind + shadcn/ui. See
   `src/nodes/` (custom node components), `src/panels/` (details panel), `src/graph/`

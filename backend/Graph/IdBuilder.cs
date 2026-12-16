@@ -13,4 +13,12 @@ public static class IdBuilder
 
     public static string ClusterScoped(string kind, string name) =>
         $"{kind}/{name}";
+
+    /// <summary>
+    /// A pod's emptyDir/hostPath volume, which has no k8s object (and so no name) of its
+    /// own. Pod and volume name are separated by '/', which neither can contain - with
+    /// '-' pod "web" + volume "cache-tmp" and pod "web-cache" + volume "tmp" collided.
+    /// </summary>
+    public static string PodVolume(string @namespace, string podName, string volumeName) =>
+        $"volume/{@namespace}/{podName}/{volumeName}";
 }

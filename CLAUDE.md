@@ -50,8 +50,10 @@ pushed to `ghcr.io/<owner>/kubevisualizer` only by `.github/workflows/release.ym
 a multi-arch (amd64 + arm64) image. The Dockerfile build stages run on `$BUILDPLATFORM`
 and cross-target `$TARGETARCH` - keep it that way so the arm64 image never needs QEMU.
 
-**Tests** (`backend.Tests/`, xUnit v3): cover the pure graph logic only —
-`RelationshipResolver`, `GraphBuilder`, `GraphDiff`. Fixtures are `k8s.Models` objects
+**Tests** (`backend.Tests/`, xUnit v3): cover the pure graph logic —
+`RelationshipResolver`, `GraphBuilder`, `GraphDiff` — plus one broadcast tick of
+`ClusterWatchService` (`RebuildAndBroadcastAsync`, `internal` for the tests, with a
+hand-written recording hub). Fixtures are `k8s.Models` objects
 built with the factories in `backend.Tests/K8s.cs` and loaded into a `ClusterSnapshot`
 via `K8s.Snapshot(...)`; when adding a resource kind or relation, extend those and add
 the cases next to the existing ones. The suite runs on Microsoft.Testing.Platform
@@ -99,8 +101,11 @@ public record KubeEdge(string Source, string Target, string Relation, object? Da
 `Type` is one of `Namespace`/`Deployment`/`ReplicaSet`/`Pod`/`Service`/`Ingress`/
 `ConfigMap`/`Secret`/`Node`/`Volume` and selects both the frontend's React Flow node
 component and which typed record in `backend/Models/NodeData/` fills `Data`. `Id` is
-a stable, human-readable key (`{kind}/{namespace}/{name}`, or `{kind}/{name}` for
-cluster-scoped kinds), built by `Graph/IdBuilder.cs` — **not** the k8s UID, because
+a stable, human-readable key (`{kind}/{namespace}/{name}`, `{kind}/{name}` for
+cluster-scoped kinds, `volume/{namespace}/{pod}/{volume}` for a pod's synthetic
+emptyDir/hostPath Volume node), built by `Graph/IdBuilder.cs`. IDs must be unique
+(`GraphDiff` and React Flow both key by them), so only ever join name parts with `/`,
+which k8s names cannot contain — never with `-`. They are **not** the k8s UID, because
 the UID changes across pod recreation but the frontend cares about logical identity
 across graph rebuilds. `Relation` on an edge is one of `owns`/`selects`/`routes`/
 `references`/`mounts`/`scheduled-on`.
@@ -126,7 +131,10 @@ across graph rebuilds. `Relation` on an edge is one of `owns`/`selects`/`routes`
    ~500ms — e.g. a 5-replica scale-up), rebuilds the **whole** graph via
    `Graph/GraphBuilder.cs` (cheap enough to always fully rebuild rather than
    incrementally patch), diffs it against the previous graph with
-   `Graph/GraphDiff.cs`, and pushes only the delta over SignalR.
+   `Graph/GraphDiff.cs`, and pushes only the delta over SignalR. A tick that throws is
+   logged and skipped, and the next change tries again: the loop shares a
+   `Task.WhenAll` with the never-ending informers, so an exception escaping it would
+   stop live updates for good without a log line.
    - `GraphDiff` deliberately does **not** use C# record `==` for change detection:
      `KubeNode`/`KubeEdge`'s `Data` records contain `List<>`/`Dictionary<>` fields
      rebuilt fresh via LINQ on every `GraphBuilder.Build()` call, so record equality

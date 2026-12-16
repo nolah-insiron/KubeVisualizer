@@ -245,12 +245,28 @@ public class ClusterWatchService(
             await Task.Delay(TimeSpan.FromMilliseconds(500), ct);
             while (_changeSignal.Reader.TryRead(out _)) { }
 
+            await RebuildAndBroadcastAsync(ct);
+        }
+    }
+
+    /// <summary>
+    /// One debounced tick: rebuild the graph, diff it against the cached one, push the
+    /// delta. A failure is logged and swallowed (a failed build or diff leaves the cached
+    /// graph as it was), so the next cluster change gets another try. This loop runs
+    /// alongside the informers inside one
+    /// Task.WhenAll, so an exception escaping it would end live updates for good - and
+    /// without a single log line, since WhenAll only reports it once every informer stops.
+    /// </summary>
+    internal async Task RebuildAndBroadcastAsync(CancellationToken ct)
+    {
+        try
+        {
             var previous = graphCache.Current;
             var next = GraphBuilder.Build(snapshot);
             var delta = GraphDiff.Compute(previous, next);
             graphCache.Set(next);
 
-            if (delta.IsEmpty) continue;
+            if (delta.IsEmpty) return;
 
             if (delta.NodesUpserted.Count > 0) await hub.Clients.All.SendAsync("NodesUpserted", delta.NodesUpserted, ct);
             if (delta.NodesRemoved.Count > 0) await hub.Clients.All.SendAsync("NodesRemoved", delta.NodesRemoved, ct);
@@ -260,6 +276,14 @@ public class ClusterWatchService(
             logger.LogInformation(
                 "Broadcast graph delta: +{NodesUpserted}/-{NodesRemoved} nodes, +{EdgesUpserted}/-{EdgesRemoved} edges",
                 delta.NodesUpserted.Count, delta.NodesRemoved.Count, delta.EdgesUpserted.Count, delta.EdgesRemoved.Count);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw; // shutting down
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Graph rebuild or broadcast failed; retrying on the next cluster change");
         }
     }
 }

@@ -78,13 +78,13 @@ public class GraphDiffTests
 
         // Its emptyDir volume is a synthetic node that only exists alongside the pod.
         Assert.Equal(
-            ["pod/shop/web-7d9-bbbbb", "volume/shop/web-7d9-bbbbb-cache"],
+            ["pod/shop/web-7d9-bbbbb", "volume/shop/web-7d9-bbbbb/cache"],
             delta.NodesRemoved.Order(StringComparer.Ordinal));
         Assert.Equal(
             [
                 new EdgeKey("pod/shop/web-7d9-bbbbb", "configmap/shop/web-config", "references"),
                 new EdgeKey("pod/shop/web-7d9-bbbbb", "node/worker-1", "scheduled-on"),
-                new EdgeKey("pod/shop/web-7d9-bbbbb", "volume/shop/web-7d9-bbbbb-cache", "mounts"),
+                new EdgeKey("pod/shop/web-7d9-bbbbb", "volume/shop/web-7d9-bbbbb/cache", "mounts"),
                 new EdgeKey("replicaset/shop/web-7d9", "pod/shop/web-7d9-bbbbb", "owns"),
                 new EdgeKey("service/shop/web", "pod/shop/web-7d9-bbbbb", "selects"),
             ],
