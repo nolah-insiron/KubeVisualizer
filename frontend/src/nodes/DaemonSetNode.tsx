@@ -1,11 +1,11 @@
-import type { NodeProps } from 'reactflow'
+import type { KubeNodeProps } from './shared/kubeNodeProps'
 import type { DaemonSetNodeData } from '@/api/types'
 import { RESOURCE_META } from './resourceMeta'
 import { NodeShell, FieldRow } from './shared/NodeShell'
 
 type DaemonSetFlowData = DaemonSetNodeData & { label: string; dimmed?: boolean }
 
-export function DaemonSetNode({ data, selected }: NodeProps<DaemonSetFlowData>) {
+export function DaemonSetNode({ data, selected }: KubeNodeProps<DaemonSetFlowData>) {
   const meta = RESOURCE_META.DaemonSet
   // A DaemonSet whose node selector matches no node wants 0 pods - that is not a failure.
   const healthy = data.ready >= data.desiredScheduled

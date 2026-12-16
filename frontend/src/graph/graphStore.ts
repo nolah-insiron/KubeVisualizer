@@ -1,9 +1,9 @@
-import type { Edge, EdgeChange, Node, NodeChange } from 'reactflow'
-import { applyEdgeChanges, applyNodeChanges } from 'reactflow'
+import type { OnEdgesChange, OnNodesChange } from '@xyflow/react'
 import { create } from 'zustand'
 import type { KubeEdge, KubeGraph, KubeNode } from '@/api/types'
 import { layoutGraph } from './layout'
 import { mapKubeGraph } from './mapKubeGraph'
+import type { KubeFlowEdge as Edge, KubeFlowNode as Node } from './flowTypes'
 
 function edgeKey(e: { source: string; target: string; relation: string }) {
   return `${e.source}->${e.target}:${e.relation}`
@@ -18,8 +18,8 @@ interface GraphState {
   hasManualPosition: Set<string>
   loaded: boolean
 
-  onNodesChange: (changes: NodeChange[]) => void
-  onEdgesChange: (changes: EdgeChange[]) => void
+  onNodesChange: OnNodesChange<Node>
+  onEdgesChange: OnEdgesChange<Edge>
   onNodeDragStop: (id: string) => void
   setSelectedNodeId: (id: string | null) => void
 
@@ -41,6 +41,10 @@ export const useGraphStore = create<GraphState>((set, get) => {
     const previous = new Map(get().nodes.map((n) => [n.id, n]))
 
     const positioned = nodes.map((node) => {
+      // Every rebuild makes new node objects. Carrying the measured size over keeps
+      // React Flow from treating each card as new and measuring it again.
+      const measured = previous.get(node.id)?.measured
+      if (measured) node = { ...node, measured }
       if (manual.has(node.id) && previous.has(node.id)) {
         return { ...node, position: previous.get(node.id)!.position }
       }
@@ -65,8 +69,8 @@ export const useGraphStore = create<GraphState>((set, get) => {
     hasManualPosition: new Set(),
     loaded: false,
 
-    onNodesChange: (changes) => set({ nodes: applyNodeChanges(changes, get().nodes) }),
-    onEdgesChange: (changes) => set({ edges: applyEdgeChanges(changes, get().edges) }),
+    onNodesChange: (changes) => set({ nodes: changes.applyTo(get().nodes) }),
+    onEdgesChange: (changes) => set({ edges: changes.applyTo(get().edges) }),
 
     onNodeDragStop: (id) => {
       const next = new Set(get().hasManualPosition)

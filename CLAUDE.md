@@ -272,13 +272,29 @@ be wrapped in a `<Command>` root (cmdk's `Input`/`List` need that context), and 
 — omitting either throws at runtime, not at compile time, so exercise new menu/command
 UI in a browser (e.g. via Playwright), not just `tsc`.
 
+### React Flow note
+
+The graph runs on `@xyflow/react` v13 (the renamed successor of `reactflow`). Things
+that differ from most examples online, which are written for v11/v12:
+
+- `onNodesChange`/`onEdgesChange` receive a changeset object, applied with
+  `changes.applyTo(nodes)` - there is no `applyNodeChanges`.
+- A node's rendered size is `node.measured`, not `node.width`/`height` (those now
+  *set* a size). `graphStore`'s `rebuildFlow` creates new node objects on every change
+  and carries `measured` over, so cards are not measured again each time.
+- Node data must be an open record: the stores use `KubeFlowNode`/`KubeFlowEdge`
+  (`graph/flowTypes.ts`), node components `KubeNodeProps<TData>`
+  (`nodes/shared/kubeNodeProps.ts`).
+- Its stylesheet is imported in `index.css` and lives in the CSS layer `xyflow`, which
+  the `@layer` line at the top of that file orders between Tailwind's `base` and
+  `utilities`. The app is always dark, hence `forceColorMode="dark"` (the default
+  would follow the OS) and the `--xy-background-color` override.
+
 ### Dependency pins
 
 Everything tracks the latest stable release, except (re-check when upgrading):
 
 - `typescript` stays on 6.0.x — `typescript-eslint` does not support TypeScript 7 yet
   (peer range `<6.1.0`). Bump once typescript-eslint adds support.
-- `reactflow` stays on v11 — the successor is the renamed `@xyflow/react` v12, which
-  needs an API migration (tracked in issue #15).
 - `global.json` pins the .NET SDK feature band (`rollForward: latestFeature`); keep it,
   the `TargetFramework` and the Dockerfile `sdk`/`aspnet` image tags in step.

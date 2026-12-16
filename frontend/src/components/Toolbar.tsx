@@ -1,6 +1,6 @@
 import { RefreshCw, Maximize2, LogOut } from 'lucide-react'
 import { useAuthStore } from '@/auth/authStore'
-import { useReactFlow } from 'reactflow'
+import { useReactFlow } from '@xyflow/react'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { NamespaceFilter } from './NamespaceFilter'

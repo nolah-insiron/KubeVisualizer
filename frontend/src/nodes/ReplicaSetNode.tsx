@@ -1,11 +1,11 @@
-import type { NodeProps } from 'reactflow'
+import type { KubeNodeProps } from './shared/kubeNodeProps'
 import type { ReplicaSetNodeData } from '@/api/types'
 import { RESOURCE_META } from './resourceMeta'
 import { NodeShell, FieldRow } from './shared/NodeShell'
 
 type ReplicaSetFlowData = ReplicaSetNodeData & { label: string; dimmed?: boolean }
 
-export function ReplicaSetNode({ data, selected }: NodeProps<ReplicaSetFlowData>) {
+export function ReplicaSetNode({ data, selected }: KubeNodeProps<ReplicaSetFlowData>) {
   const meta = RESOURCE_META.ReplicaSet
   return (
     <NodeShell

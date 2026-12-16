@@ -1,4 +1,4 @@
-import type { NodeProps } from 'reactflow'
+import type { KubeNodeProps } from './shared/kubeNodeProps'
 import type { CronJobNodeData } from '@/api/types'
 import { formatDateTime } from '@/lib/time'
 import { RESOURCE_META } from './resourceMeta'
@@ -7,7 +7,7 @@ import { StatusBadge } from './shared/StatusBadge'
 
 type CronJobFlowData = CronJobNodeData & { label: string; dimmed?: boolean }
 
-export function CronJobNode({ data, selected }: NodeProps<CronJobFlowData>) {
+export function CronJobNode({ data, selected }: KubeNodeProps<CronJobFlowData>) {
   const meta = RESOURCE_META.CronJob
   return (
     <NodeShell

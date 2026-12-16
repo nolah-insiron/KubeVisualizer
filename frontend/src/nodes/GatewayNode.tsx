@@ -1,4 +1,4 @@
-import type { NodeProps } from 'reactflow'
+import type { KubeNodeProps } from './shared/kubeNodeProps'
 import type { GatewayNodeData } from '@/api/types'
 import { RESOURCE_META } from './resourceMeta'
 import { NodeShell, FieldRow } from './shared/NodeShell'
@@ -7,7 +7,7 @@ import { StatusBadge } from './shared/StatusBadge'
 
 type GatewayFlowData = GatewayNodeData & { label: string; dimmed?: boolean }
 
-export function GatewayNode({ data, selected }: NodeProps<GatewayFlowData>) {
+export function GatewayNode({ data, selected }: KubeNodeProps<GatewayFlowData>) {
   const meta = RESOURCE_META.Gateway
   return (
     <NodeShell

@@ -1,4 +1,4 @@
-import type { NodeProps } from 'reactflow'
+import type { KubeNodeProps } from './shared/kubeNodeProps'
 import type { PersistentVolumeClaimNodeData } from '@/api/types'
 import { RESOURCE_META } from './resourceMeta'
 import { NodeShell, FieldRow } from './shared/NodeShell'
@@ -6,7 +6,7 @@ import { StatusBadge } from './shared/StatusBadge'
 
 type PersistentVolumeClaimFlowData = PersistentVolumeClaimNodeData & { label: string; dimmed?: boolean }
 
-export function PersistentVolumeClaimNode({ data, selected }: NodeProps<PersistentVolumeClaimFlowData>) {
+export function PersistentVolumeClaimNode({ data, selected }: KubeNodeProps<PersistentVolumeClaimFlowData>) {
   const meta = RESOURCE_META.PersistentVolumeClaim
   return (
     <NodeShell

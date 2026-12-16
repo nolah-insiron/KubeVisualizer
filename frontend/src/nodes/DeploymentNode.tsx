@@ -1,11 +1,11 @@
-import type { NodeProps } from 'reactflow'
+import type { KubeNodeProps } from './shared/kubeNodeProps'
 import type { DeploymentNodeData } from '@/api/types'
 import { RESOURCE_META } from './resourceMeta'
 import { NodeShell, FieldRow } from './shared/NodeShell'
 
 type DeploymentFlowData = DeploymentNodeData & { label: string; dimmed?: boolean }
 
-export function DeploymentNode({ data, selected }: NodeProps<DeploymentFlowData>) {
+export function DeploymentNode({ data, selected }: KubeNodeProps<DeploymentFlowData>) {
   const meta = RESOURCE_META.Deployment
   const healthy = data.readyReplicas >= data.desiredReplicas && data.desiredReplicas > 0
 

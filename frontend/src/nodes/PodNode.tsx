@@ -1,4 +1,4 @@
-import type { NodeProps } from 'reactflow'
+import type { KubeNodeProps } from './shared/kubeNodeProps'
 import type { PodNodeData } from '@/api/types'
 import { RESOURCE_META } from './resourceMeta'
 import { NodeShell, FieldRow } from './shared/NodeShell'
@@ -6,7 +6,7 @@ import { StatusBadge } from './shared/StatusBadge'
 
 type PodFlowData = PodNodeData & { label: string; dimmed?: boolean }
 
-export function PodNode({ data, selected }: NodeProps<PodFlowData>) {
+export function PodNode({ data, selected }: KubeNodeProps<PodFlowData>) {
   const meta = RESOURCE_META.Pod
   return (
     <NodeShell

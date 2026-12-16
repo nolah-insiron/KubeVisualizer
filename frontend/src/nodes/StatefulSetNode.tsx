@@ -1,11 +1,11 @@
-import type { NodeProps } from 'reactflow'
+import type { KubeNodeProps } from './shared/kubeNodeProps'
 import type { StatefulSetNodeData } from '@/api/types'
 import { RESOURCE_META } from './resourceMeta'
 import { NodeShell, FieldRow } from './shared/NodeShell'
 
 type StatefulSetFlowData = StatefulSetNodeData & { label: string; dimmed?: boolean }
 
-export function StatefulSetNode({ data, selected }: NodeProps<StatefulSetFlowData>) {
+export function StatefulSetNode({ data, selected }: KubeNodeProps<StatefulSetFlowData>) {
   const meta = RESOURCE_META.StatefulSet
   const healthy = data.readyReplicas >= data.desiredReplicas && data.desiredReplicas > 0
 

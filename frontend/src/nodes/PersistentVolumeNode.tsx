@@ -1,4 +1,5 @@
-import { Position, type NodeProps } from 'reactflow'
+import { Position } from '@xyflow/react'
+import type { KubeNodeProps } from './shared/kubeNodeProps'
 import type { PersistentVolumeNodeData } from '@/api/types'
 import { RESOURCE_META } from './resourceMeta'
 import { NodeShell, FieldRow } from './shared/NodeShell'
@@ -6,7 +7,7 @@ import { StatusBadge } from './shared/StatusBadge'
 
 type PersistentVolumeFlowData = PersistentVolumeNodeData & { label: string; dimmed?: boolean }
 
-export function PersistentVolumeNode({ data, selected }: NodeProps<PersistentVolumeFlowData>) {
+export function PersistentVolumeNode({ data, selected }: KubeNodeProps<PersistentVolumeFlowData>) {
   const meta = RESOURCE_META.PersistentVolume
   return (
     <NodeShell

@@ -1,5 +1,5 @@
 import dagre from '@dagrejs/dagre'
-import type { Edge, Node } from 'reactflow'
+import type { KubeFlowEdge as Edge, KubeFlowNode as Node } from './flowTypes'
 import { CLUSTER_SCOPED_TYPES, isClusterScoped } from './clusterScoped'
 
 const NODE_WIDTH: Record<string, number> = {

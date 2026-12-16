@@ -1,11 +1,11 @@
-import type { NodeProps } from 'reactflow'
+import type { KubeNodeProps } from './shared/kubeNodeProps'
 import type { SecretNodeData } from '@/api/types'
 import { RESOURCE_META } from './resourceMeta'
 import { NodeShell } from './shared/NodeShell'
 
 type SecretFlowData = SecretNodeData & { label: string; dimmed?: boolean }
 
-export function SecretNode({ data, selected }: NodeProps<SecretFlowData>) {
+export function SecretNode({ data, selected }: KubeNodeProps<SecretFlowData>) {
   const meta = RESOURCE_META.Secret
   return (
     <NodeShell

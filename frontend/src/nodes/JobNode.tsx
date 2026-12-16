@@ -1,4 +1,4 @@
-import type { NodeProps } from 'reactflow'
+import type { KubeNodeProps } from './shared/kubeNodeProps'
 import type { JobNodeData } from '@/api/types'
 import { RESOURCE_META } from './resourceMeta'
 import { NodeShell, FieldRow } from './shared/NodeShell'
@@ -6,7 +6,7 @@ import { StatusBadge } from './shared/StatusBadge'
 
 type JobFlowData = JobNodeData & { label: string; dimmed?: boolean }
 
-export function JobNode({ data, selected }: NodeProps<JobFlowData>) {
+export function JobNode({ data, selected }: KubeNodeProps<JobFlowData>) {
   const meta = RESOURCE_META.Job
   return (
     <NodeShell
