@@ -61,7 +61,7 @@ in a feature PR.
 **Tests** (`backend.Tests/`, xUnit v3): cover the pure graph logic —
 `RelationshipResolver`, `GraphBuilder`, `GraphDiff` — plus one broadcast tick of
 `ClusterWatchService` (`RebuildAndBroadcastAsync`, `internal` for the tests, with a
-hand-written recording hub), how an informer treats a kind the cluster does not serve
+hand-written recording hub) and its initial-graph broadcast (`PublishInitialGraphAsync`), how an informer treats a kind the cluster does not serve
 (`Informer`, also `internal`, driven with fake list/watch delegates), the hand-written
 CRD models (`CustomResourceTests`, from JSON manifests), the kubeconfig lookup (`KubeClientFactory.BuildConfig`,
 which takes the environment as a lookup function, so tests never touch the real one)
@@ -153,6 +153,10 @@ across graph rebuilds. `Relation` on an edge is one of `owns`/`selects`/`routes`
    learns about objects deleted while the watch was down, so never "just restart the
    watch". The initial graph is built once every kind has completed its first list
    (retried, so an unreachable API server at startup doesn't crash the process).
+   It is then sent to every connected client as a `GraphSnapshot`
+   (`PublishInitialGraphAsync`). Kestrel answers before that, with an empty graph, and
+   the debounced ticks diff against the initial graph, so without this broadcast a
+   browser that connected early would never get it.
    Each list/event signals a bounded `Channel<bool>`.
    - **Optional kinds** (`Informer(..., optional: true)`, used by `CustomResourceInformer`
      for Traefik `IngressRoute` and Gateway API `Gateway`/`HTTPRoute`): a 404 (CRD not

@@ -140,12 +140,35 @@ public class ClusterWatchService(
         await Task.WhenAll(informers.Select(i => i.FirstSync)).WaitAsync(stoppingToken);
 
         logger.LogInformation("Initial cluster state loaded: {Counts}", snapshot.CountsSnapshot());
+        await PublishInitialGraphAsync(stoppingToken);
+
+        await Task.WhenAll(informers.Select(i => i.Run).Append(RunBroadcastLoopAsync(stoppingToken)));
+    }
+
+    /// <summary>
+    /// Builds the first graph and sends it to every client as a full <c>GraphSnapshot</c>.
+    /// Kestrel serves requests before the first list completes, so a browser that connects
+    /// early got the empty graph (REST and the hub's on-connect snapshot). Debounced ticks
+    /// diff against this graph, so without the broadcast their deltas would never contain
+    /// it. A client that connects in between gets the snapshot twice, which is harmless.
+    /// </summary>
+    internal async Task PublishInitialGraphAsync(CancellationToken ct)
+    {
         graphCache.Set(GraphBuilder.Build(snapshot));
         syncStatus.MarkInitialGraphBuilt();
         logger.LogInformation("Initial graph built: {Nodes} nodes, {Edges} edges",
             graphCache.Current.Nodes.Count, graphCache.Current.Edges.Count);
 
-        await Task.WhenAll(informers.Select(i => i.Run).Append(RunBroadcastLoopAsync(stoppingToken)));
+        try
+        {
+            await hub.Clients.All.SendAsync("GraphSnapshot", graphCache.Current, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            // Not fatal: an exception here would stop the whole service. Clients still get the
+            // graph on their next connect or refresh.
+            logger.LogWarning(ex, "Sending the initial graph to connected clients failed");
+        }
     }
 
     /// <summary>
