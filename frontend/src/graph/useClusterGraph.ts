@@ -36,9 +36,12 @@ export function useClusterGraph() {
       onEdgesRemoved: removeEdges,
       onConnectionStateChange: (connected) => {
         setLive(connected)
-        // A dropped or refused connection may mean the session is gone (401 on negotiate).
+        // A dropped connection may mean the session is gone (negotiate then answers 401).
         if (!connected) void useAuthStore.getState().refresh()
       },
+      // The hub keeps retrying forever, so re-check the session on every failed attempt:
+      // once it is gone, the login page replaces the graph and this connection is stopped.
+      onRetry: () => void useAuthStore.getState().refresh(),
     })
 
     return () => {

@@ -144,7 +144,10 @@ a status re-check, and leaving the authenticated state resets the graph store.
 1. `graph/useClusterGraph.ts` seeds the graph via REST (`api/client.ts`) on mount,
    then opens the SignalR connection (`api/signalr.ts`) which drives the same store
    actions for live deltas. A fresh SignalR connection always gets a full
-   `GraphSnapshot` on connect, which doubles as the reconnect safety net.
+   `GraphSnapshot` on connect, which doubles as the reconnect safety net. The hub
+   connection never gives up: reconnects and the first `start()` retry with 0s, 1s,
+   2s … 30s (capped, ±20% jitter), and every failed attempt re-checks the session, so
+   a revoked session ends in the login page instead of an endless "Offline".
 2. `graph/graphStore.ts` (zustand) is the single source of truth: it keeps the raw
    `KubeNode`/`KubeEdge` maps *and* the derived React Flow `nodes`/`edges`. Any
    mutation (`loadGraph`/`upsertNodes`/`removeNodes`/`upsertEdges`/`removeEdges`)
