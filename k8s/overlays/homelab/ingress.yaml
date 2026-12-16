@@ -1,0 +1,29 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: kube-visualizer
+  namespace: kube-visualizer
+  annotations:
+    # cert-manager issues and renews the certificate into the Secret named under
+    # spec.tls. Use the name of a ClusterIssuer that exists in your cluster.
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+spec:
+  # No ingressClassName: the cluster's default IngressClass is used (Traefik on k3s,
+  # ingress-nginx if marked default, ...). Set it explicitly if you have several.
+  # The live updates use WebSockets (/hubs/cluster); Traefik and ingress-nginx proxy
+  # those without extra configuration.
+  tls:
+    - hosts:
+        - kube-visualizer.example.com
+      secretName: kube-visualizer-tls
+  rules:
+    - host: kube-visualizer.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: kube-visualizer
+                port:
+                  number: 80

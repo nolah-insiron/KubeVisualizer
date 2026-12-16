@@ -1,0 +1,21 @@
+# Homelab: prebuilt image from GHCR (no local build), reachable through an Ingress
+# with a cert-manager issued certificate.
+#
+#   kubectl apply -k k8s/overlays/homelab
+#
+# Adjust before applying (or patch from your GitOps repo - see README):
+#   - the image tag below
+#   - host + cluster-issuer in ingress.yaml
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+  - ingress.yaml
+images:
+  - name: kube-visualizer
+    newName: ghcr.io/nolah-insiron/kubevisualizer
+    # Pinned on purpose: a release tag published by .github/workflows/release.yml.
+    # Bump it to roll out a new version; don't use :latest in GitOps.
+    newTag: 0.1.0
+patches:
+  - path: deployment-auth.yaml

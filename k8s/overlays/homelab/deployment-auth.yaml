@@ -1,0 +1,26 @@
+# Admin token for the app's login (issue #1), read from configuration key Auth:Token.
+# Create the Secret out of band - never commit the token:
+#
+#   kubectl -n kube-visualizer create secret generic kube-visualizer-auth \
+#     --from-literal=token='<token>'
+#
+# `optional: true` lets the pod start without the Secret: the app fails closed (no
+# login possible, protected endpoints return 401) instead of the pod hanging in
+# CreateContainerConfigError. The kubelet injects the value, so no RBAC is involved.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kube-visualizer
+  namespace: kube-visualizer
+spec:
+  template:
+    spec:
+      containers:
+        - name: kube-visualizer
+          env:
+            - name: Auth__Token
+              valueFrom:
+                secretKeyRef:
+                  name: kube-visualizer-auth
+                  key: token
+                  optional: true

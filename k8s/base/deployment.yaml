@@ -2,7 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: kube-visualizer
-  namespace: default
+  namespace: kube-visualizer
   labels:
     app: kube-visualizer
 spec:

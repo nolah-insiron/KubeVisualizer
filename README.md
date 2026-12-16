@@ -44,8 +44,9 @@ public record KubeEdge(string Source, string Target, string Relation, object? Da
   (state, layout, filters, live-update wiring).
 - `fixtures/sample-app.yaml` - a small Deployment+Service+Ingress+ConfigMap+Secret you
   can apply to any cluster to have something concrete to look at.
-- `k8s/` - manifests for running the built image inside a cluster (ServiceAccount,
-  ClusterRole, ClusterRoleBinding, Deployment, Service).
+- `k8s/` - Kustomize manifests for running the image inside a cluster: `base/`
+  (Namespace, ServiceAccount, ClusterRole, ClusterRoleBinding, Deployment, Service) and
+  `overlays/homelab/` (GHCR image, Ingress with TLS).
 
 ## Prerequisites
 
@@ -158,16 +159,77 @@ minikube image load kube-visualizer:latest
 # Docker Desktop Kubernetes: no load step needed, it shares the local image cache
 
 kubectl apply -k k8s/
-kubectl port-forward svc/kube-visualizer 8080:80
+kubectl -n kube-visualizer port-forward svc/kube-visualizer 8080:80
 ```
 
 Then open `http://localhost:8080`. The container serves the built frontend and the
-API from one process - there's nothing else to deploy.
+API from one process - there's nothing else to deploy. Everything lives in its own
+`kube-visualizer` namespace (`kubectl delete -k k8s/` removes it again).
+
+### Homelab / GitOps deployment
+
+`k8s/overlays/homelab` needs no local image build: it pulls a pinned release from
+GHCR and adds an Ingress with a TLS certificate issued by
+[cert-manager](https://cert-manager.io).
+
+Prerequisites: an ingress controller with a default IngressClass, cert-manager with a
+`ClusterIssuer`, a DNS record for the host, and a published image - push a release
+tag first (see [CI and prebuilt images](#ci-and-prebuilt-images)) and either make the
+GHCR package public or add an `imagePullSecrets` patch.
+
+1. In `k8s/overlays/homelab/` set the image tag (`kustomization.yaml`) and the host
+   and `cert-manager.io/cluster-issuer` (`ingress.yaml`).
+2. Deploy:
+
+   ```bash
+   kubectl apply -k k8s/overlays/homelab
+   kubectl -n kube-visualizer rollout status deploy/kube-visualizer
+   ```
+
+3. Open `https://<your-host>`.
+
+The overlay also wires the `Auth__Token` environment variable from an optional
+`kube-visualizer-auth` Secret, ready for the token login tracked in issue #1 (until
+that lands the app ignores it - see the security note below):
+
+```bash
+kubectl -n kube-visualizer create secret generic kube-visualizer-auth \
+  --from-literal=token="$(openssl rand -base64 32)"
+```
+
+**From a GitOps repo (Flux / Argo CD)** you don't need to fork or copy the manifests.
+Point a `kustomization.yaml` in your own repo at the overlay and patch what differs:
+
+```yaml
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - https://github.com/<owner>/KubeVisualizer//k8s/overlays/homelab?ref=v1.2.3
+images:
+  - name: ghcr.io/nolah-insiron/kubevisualizer
+    newName: ghcr.io/<owner>/kubevisualizer   # only if you publish your own image
+    newTag: 1.2.3
+patches:
+  - target: { kind: Ingress, name: kube-visualizer }
+    patch: |-
+      - op: replace
+        path: /metadata/annotations/cert-manager.io~1cluster-issuer
+        value: my-issuer
+      - op: replace
+        path: /spec/rules/0/host
+        value: kube.home.example
+      - op: replace
+        path: /spec/tls/0/hosts/0
+        value: kube.home.example
+```
+
+Both Flux's `Kustomization` and an Argo CD `Application` can sync that directory as is.
 
 ### CI and prebuilt images
 
 - **CI** (`.github/workflows/ci.yml`) runs on every pull request and on `main`:
-  backend build, frontend lint / type-check / build, and an image build. It never
+  backend build, frontend lint / type-check / build, a render of the Kustomize
+  manifests, and an image build. It never
   publishes anything.
 - **Release** (`.github/workflows/release.yml`) builds the multi-arch image
   (`linux/amd64` + `linux/arm64`) and pushes it to GHCR. It runs the CI checks first.
@@ -184,7 +246,7 @@ to publish an unreleased commit; that image is tagged `:sha-<short>` only.
 
 ### Required RBAC
 
-`k8s/clusterrole.yaml` grants a dedicated `kube-visualizer` ServiceAccount read-only
+`k8s/base/clusterrole.yaml` grants a dedicated `kube-visualizer` ServiceAccount read-only
 (`get`/`list`/`watch`) access, cluster-wide, to:
 
 - core: `namespaces`, `pods`, `services`, `configmaps`, `secrets`, `nodes`,
@@ -208,7 +270,9 @@ explicit per-key "Reveal" button. But since this app has **no authentication**,
 anyone who can reach it over the network can reveal any Secret the ServiceAccount
 can read - i.e. every Secret in the cluster. That's an acceptable tradeoff for an
 internal tool on a trusted network; it is not something you should expose publicly
-or to an untrusted network without adding an auth layer in front of it.
+or to an untrusted network without adding an auth layer in front of it. This applies
+to the homelab overlay's Ingress too: only use a host that is reachable from your
+internal network.
 
 ## Using it
 

@@ -39,7 +39,7 @@ docker build -t kube-visualizer:latest .
 ```
 
 CI (`.github/workflows/ci.yml`) runs on every PR and on `main`: backend build, frontend
-lint + type-check + build, and a Docker image build. It never publishes. Images are
+lint + type-check + build, a `kubectl kustomize` render of `k8s/`, and a Docker image build. It never publishes. Images are
 pushed to `ghcr.io/<owner>/kubevisualizer` only by `.github/workflows/release.yml`
 (on `v*.*.*` tags or a manual run), which calls the CI workflow first and then builds
 a multi-arch (amd64 + arm64) image. The Dockerfile build stages run on `$BUILDPLATFORM`
@@ -48,6 +48,12 @@ and cross-target `$TARGETARCH` - keep it that way so the arm64 image never needs
 There is no test suite in this repo (no xUnit/Jest/Vitest configured) — verification
 is done by running the app against a real cluster (see README's fixture at
 `fixtures/sample-app.yaml`) rather than automated tests.
+
+**Manifests** (`k8s/`): Kustomize. `base/` deploys into the `kube-visualizer`
+namespace with the locally built `kube-visualizer:latest` image (`kubectl apply -k k8s/`);
+`overlays/homelab/` swaps in a pinned GHCR tag and adds an Ingress + the `Auth__Token`
+env from the optional `kube-visualizer-auth` Secret. Check changes with
+`kubectl kustomize k8s/overlays/homelab`.
 
 **Kubeconfig**: the backend needs a working `kubectl` context locally (uses
 `~/.kube/config` / `$KUBECONFIG`, whatever `kubectl config current-context` points

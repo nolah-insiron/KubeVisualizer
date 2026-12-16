@@ -5,7 +5,7 @@ metadata:
 subjects:
   - kind: ServiceAccount
     name: kube-visualizer
-    namespace: default
+    namespace: kube-visualizer
 roleRef:
   kind: ClusterRole
   name: kube-visualizer-reader
