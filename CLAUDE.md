@@ -44,11 +44,19 @@ docker build -t kube-visualizer:latest .
 ```
 
 CI (`.github/workflows/ci.yml`) runs on every PR and on `main`: backend build + tests, frontend
-lint + type-check + build, a `kubectl kustomize` render of `k8s/`, and a Docker image build. It never publishes. Images are
+lint + type-check + build, a `kubectl kustomize` render of `k8s/`, and a Docker image
+build for amd64 and arm64. It never publishes. Images are
 pushed to `ghcr.io/<owner>/kubevisualizer` only by `.github/workflows/release.yml`
 (on `v*.*.*` tags or a manual run), which calls the CI workflow first and then builds
 a multi-arch (amd64 + arm64) image. The Dockerfile build stages run on `$BUILDPLATFORM`
 and cross-target `$TARGETARCH` - keep it that way so the arm64 image never needs QEMU.
+
+**Releasing** (README "Releasing"): first a PR that bumps `newTag` in
+`k8s/overlays/homelab/kustomization.yaml` to `X.Y.Z`. After it merges, tag the merge
+commit `vX.Y.Z` and push the tag. Then write the GitHub release notes. On a tag push,
+`release.yml`'s `overlay-tag` job fails before CI and publishing when `newTag` doesn't
+match, because GitOps users deploy the overlay at `?ref=vX.Y.Z`. Don't bump `newTag`
+in a feature PR.
 
 **Tests** (`backend.Tests/`, xUnit v3): cover the pure graph logic —
 `RelationshipResolver`, `GraphBuilder`, `GraphDiff` — plus one broadcast tick of
