@@ -43,14 +43,16 @@ public record KubeEdge(string Source, string Target, string Relation, object? Da
   access + watch loops), `Graph/` (translation to the graph model), `Hubs/` (live push),
   `Models/NodeData/` (the typed shape each resource kind's `Data` carries).
 - `backend.Tests/` - xUnit tests for the graph logic in `backend/Graph/` (relationship
-  resolution, graph building, diffing) and for the live-update broadcast. They run on
-  hand-built `k8s.Models` objects, so
+  resolution, graph building, diffing), the live-update broadcast, how a watch treats a
+  resource kind whose CRD is not installed, the Traefik / Gateway API models and the
+  kubeconfig lookup. They run on hand-built `k8s.Models` objects and fake API calls, so
   no cluster is needed.
 - `frontend/` - React + TypeScript + Vite + React Flow + Tailwind + shadcn/ui. See
   `src/nodes/` (custom node components), `src/panels/` (details panel), `src/graph/`
   (state, layout, filters, live-update wiring).
-- `fixtures/sample-app.yaml` - a small Deployment+Service+Ingress+ConfigMap+Secret you
-  can apply to any cluster to have something concrete to look at.
+- `fixtures/sample-app.yaml` - a small demo app (Deployments, a StatefulSet with its
+  PVCs, a DaemonSet, a CronJob, Services, an Ingress, a ConfigMap, a Secret) you can
+  apply to any cluster to have something concrete to look at.
   `fixtures/sample-routes.yaml` adds a Traefik IngressRoute and a Gateway API
   Gateway + HTTPRoute for it, on clusters that have those CRDs (k3s does).
 - `k8s/` - Kustomize manifests for running the image inside a cluster: `base/`
