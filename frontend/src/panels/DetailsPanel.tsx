@@ -23,7 +23,7 @@ import { VolumeDetails } from './VolumeDetails'
 import { PersistentVolumeClaimDetails } from './PersistentVolumeClaimDetails'
 import { PersistentVolumeDetails } from './PersistentVolumeDetails'
 
-const DETAIL_COMPONENTS: Record<KubeNodeType, React.ComponentType<{ data: unknown; id: string }>> = {
+const DETAIL_COMPONENTS: Record<KubeNodeType, React.ComponentType<{ data: unknown }>> = {
   Namespace: NamespaceDetails,
   Deployment: DeploymentDetails,
   ReplicaSet: ReplicaSetDetails,
@@ -76,7 +76,9 @@ export function DetailsPanel() {
       </div>
       <ScrollArea className="flex-1">
         <div className="p-4">
-          <Detail data={node.data} id={node.id} />
+          {/* Keyed by node: switching resources must not carry a panel's state (e.g. revealed
+              Secret values) over to the next one of the same kind. */}
+          <Detail key={node.id} data={node.data} />
         </div>
       </ScrollArea>
     </div>

@@ -33,7 +33,12 @@ export function useClusterGraph() {
     refresh()
 
     const connection = connectClusterHub({
-      onGraphSnapshot: loadGraph,
+      // A full graph from the hub (every connect and reconnect) also ends a failed REST
+      // load's error, e.g. a Refresh that hit a restarting backend.
+      onGraphSnapshot: (graph) => {
+        loadGraph(graph)
+        setError(null)
+      },
       onNodesUpserted: upsertNodes,
       onNodesRemoved: removeNodes,
       onEdgesUpserted: upsertEdges,

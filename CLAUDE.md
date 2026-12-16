@@ -332,6 +332,15 @@ that differ from most examples online, which are written for v11/v12:
   the `@layer` line at the top of that file orders between Tailwind's `base` and
   `utilities`. The app is always dark, hence `forceColorMode="dark"` (the default
   would follow the OS) and the `--xy-background-color` override.
+- The graph mirrors the cluster, so nothing may be deleted from the UI:
+  `deleteKeyCode={null}`. React Flow's default (`Backspace`) removes the selected node,
+  a namespace box with all its children, and their edges.
+- `graphStore.rebuildFlow` clears `selectedNodeId` once that node leaves the store.
+  Otherwise `filters.ts` would dim everything around a node that no longer exists.
+  `DetailsPanel` keys the detail component by node id, so a panel's local state (e.g.
+  revealed Secret values) never carries over to another resource.
+- The namespace dropdown (`NamespaceFilter.tsx`) is derived from the store's
+  `Namespace`/`Pod` nodes, so it stays live. There is no `/api/namespaces` endpoint.
 
 ### Dependency pins
 

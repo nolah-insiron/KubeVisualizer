@@ -12,18 +12,6 @@ public static class ClusterEndpoints
     {
         app.MapGet("/api/cluster", (GraphCache cache) => Results.Ok(cache.Current));
 
-        app.MapGet("/api/namespaces", (ClusterSnapshot snapshot) =>
-        {
-            var result = snapshot.Namespaces.Values
-                .Select(ns => new
-                {
-                    name = ns.Metadata.Name,
-                    podCount = snapshot.Pods.Values.Count(p => p.Metadata.NamespaceProperty == ns.Metadata.Name),
-                })
-                .OrderBy(n => n.name);
-            return Results.Ok(result);
-        });
-
         app.MapGet("/api/namespaces/{ns}/graph", (string ns, GraphCache cache) =>
         {
             var graph = cache.Current;
