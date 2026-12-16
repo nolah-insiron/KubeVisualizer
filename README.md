@@ -182,9 +182,16 @@ Remove it again with `kubectl delete -f fixtures/sample-app.yaml`.
 
 The backend auto-detects its environment:
 
-- **Locally**: falls back to your kubeconfig (`~/.kube/config`, or `$KUBECONFIG`),
-  using whatever context is currently active (`kubectl config current-context`).
-  Anything `kubectl get pods` can see, the app can see.
+- **Locally**: uses your kubeconfig, looked up like `kubectl` does, with the context
+  that is currently active (`kubectl config current-context`). Anything
+  `kubectl get pods` can see, the app can see. The first of these that is set wins:
+  1. `KUBEVIS_KUBECONFIG` - one file; this is what `./start.ps1 --admin` sets.
+  2. `KUBECONFIG` - one file, or several separated by `;` on Windows (`:` elsewhere).
+     Several files are merged the way `kubectl` merges them (the first file to define
+     a value wins), and files that don't exist are skipped.
+  3. `~/.kube/config`.
+
+  The backend stops at startup with a `KubeConfigException` if it finds no kubeconfig.
 - **In-cluster**: if it detects the standard ServiceAccount environment
   (`KubernetesClientConfiguration.IsInCluster()`), it uses that instead - see below.
 

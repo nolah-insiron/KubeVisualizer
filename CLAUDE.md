@@ -53,7 +53,9 @@ and cross-target `$TARGETARCH` - keep it that way so the arm64 image never needs
 **Tests** (`backend.Tests/`, xUnit v3): cover the pure graph logic —
 `RelationshipResolver`, `GraphBuilder`, `GraphDiff` — plus one broadcast tick of
 `ClusterWatchService` (`RebuildAndBroadcastAsync`, `internal` for the tests, with a
-hand-written recording hub). Fixtures are `k8s.Models` objects
+hand-written recording hub) and the kubeconfig lookup (`KubeClientFactory.BuildConfig`,
+which takes the environment as a lookup function, so tests never touch the real one).
+Fixtures are `k8s.Models` objects
 built with the factories in `backend.Tests/K8s.cs` and loaded into a `ClusterSnapshot`
 via `K8s.Snapshot(...)`; when adding a resource kind or relation, extend those and add
 the cases next to the existing ones. The suite runs on Microsoft.Testing.Platform
@@ -80,9 +82,13 @@ headers. Check changes with
 dev run `dotnet user-secrets set Auth:Token '<token>'` in `backend/` once, or set
 `$env:Auth__Token`.
 
-**Kubeconfig**: the backend needs a working `kubectl` context locally (uses
-`~/.kube/config` / `$KUBECONFIG`, whatever `kubectl config current-context` points
-at) or, when running in-cluster, the standard ServiceAccount environment.
+**Kubeconfig**: the backend needs a working `kubectl` context locally or, when running
+in-cluster, the standard ServiceAccount environment. Off-cluster,
+`Kubernetes/KubeClientFactory.cs` looks it up in this order: `KUBEVIS_KUBECONFIG`
+(`start.ps1 --admin`), then `$KUBECONFIG` (a path list, merged first-wins like
+kubectl), then `~/.kube/config`. Don't switch it to the client's `BuildDefaultConfig()`:
+with no kubeconfig at all that silently targets `http://localhost:8080` instead of
+failing at startup.
 
 ## Architecture
 
