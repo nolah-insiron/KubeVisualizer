@@ -40,7 +40,10 @@ public class GraphBuilderTests
             K8s.HttpRoute("web"),
             K8s.ConfigMap("web-config"),
             K8s.Secret("web-secret"),
-            K8s.Pvc("data")));
+            K8s.Pvc("data"),
+            K8s.Pv("pv-1"),
+            // Only describes PersistentVolumes: no node of its own.
+            K8s.StorageClass("local-path")));
 
         Assert.Equal(
             new Dictionary<string, string>
@@ -62,6 +65,7 @@ public class GraphBuilderTests
                 ["configmap/shop/web-config"] = "ConfigMap",
                 ["secret/shop/web-secret"] = "Secret",
                 ["persistentvolumeclaim/shop/data"] = "PersistentVolumeClaim",
+                ["persistentvolume/pv-1"] = "PersistentVolume",
             },
             graph.Nodes.ToDictionary(n => n.Id, n => n.Type));
         Assert.Empty(graph.Edges);
@@ -458,10 +462,12 @@ public class GraphBuilderTests
             K8s.HttpRoute(name),
             K8s.ConfigMap(name),
             K8s.Secret(name),
-            K8s.Pvc(name)));
+            K8s.Pvc(name),
+            K8s.Pv(name),
+            K8s.StorageClass(name)));
 
-        // 18 objects + 3 synthetic Volume nodes.
-        Assert.Equal(21, graph.Nodes.Count);
+        // 19 objects with a node (the StorageClass has none) + 3 synthetic Volume nodes.
+        Assert.Equal(22, graph.Nodes.Count);
         Assert.Equal(graph.Nodes.Count, graph.Nodes.Select(n => n.Id).Distinct().Count());
     }
 
@@ -485,6 +491,114 @@ public class GraphBuilderTests
         Assert.Equal([new KubeEdge("pod/shop/db-0", "persistentvolumeclaim/shop/data", "mounts")], graph.Edges);
         // A claim is a real resource, so it must not also show up as a synthetic Volume node.
         Assert.DoesNotContain(graph.Nodes, n => n.Type == "Volume");
+    }
+
+    // ---- PersistentVolumes ----
+
+    [Fact]
+    public void Claim_binds_the_persistent_volume_it_is_bound_to()
+    {
+        var bound = K8s.Pvc("data", volumeName: "pv-data");
+        var graph = GraphBuilder.Build(K8s.Snapshot(
+            bound,
+            K8s.Pv("pv-data", claim: bound),
+            K8s.Pv("pv-spare"),
+            K8s.Pvc("pending"),
+            // Bound to a volume that is not (or no longer) in the snapshot: no dangling edge.
+            K8s.Pvc("lost", volumeName: "pv-gone")));
+
+        Assert.Equal([new KubeEdge("persistentvolumeclaim/shop/data", "persistentvolume/pv-data", "binds")], graph.Edges);
+
+        var pv = Data<PersistentVolumeNodeData>(graph, "persistentvolume/pv-data");
+        Assert.Equal(("Bound", "shop", "data"), (pv.Phase, pv.ClaimNamespace, pv.ClaimName));
+        var spare = Data<PersistentVolumeNodeData>(graph, "persistentvolume/pv-spare");
+        Assert.Equal(("Available", null, null), (spare.Phase, spare.ClaimNamespace, spare.ClaimName));
+    }
+
+    [Fact]
+    public void Persistent_volume_node_reports_capacity_policy_and_storage_class()
+    {
+        var graph = GraphBuilder.Build(K8s.Snapshot(
+            K8s.Pv("pv-1", storageClass: "local-path"),
+            K8s.Pv("pv-static"),
+            K8s.Pv("pv-orphan", storageClass: "deleted-class"),
+            K8s.StorageClass("local-path", isDefault: true),
+            K8s.StorageClass("nfs", provisioner: "nfs.csi.k8s.io")));
+
+        var data = Data<PersistentVolumeNodeData>(graph, "persistentvolume/pv-1");
+        Assert.Equal("1Gi", data.Capacity);
+        Assert.Equal(["ReadWriteOnce"], data.AccessModes);
+        Assert.Equal("Delete", data.ReclaimPolicy);
+        Assert.Equal("Filesystem", data.VolumeMode);
+        Assert.Equal("local-path", data.StorageClassName);
+        // Unset fields of the class read as the API server's defaults.
+        Assert.Equal(new StorageClassInfo("rancher.io/local-path", "Delete", "Immediate", false, true), data.StorageClass);
+
+        // A statically provisioned volume has no class; a class can also be deleted from under its volumes.
+        var staticPv = Data<PersistentVolumeNodeData>(graph, "persistentvolume/pv-static");
+        Assert.Null(staticPv.StorageClassName);
+        Assert.Null(staticPv.StorageClass);
+        var orphan = Data<PersistentVolumeNodeData>(graph, "persistentvolume/pv-orphan");
+        Assert.Equal("deleted-class", orphan.StorageClassName);
+        Assert.Null(orphan.StorageClass);
+    }
+
+    [Fact]
+    public void Persistent_volume_node_describes_what_backs_it()
+    {
+        static V1PersistentVolume With(string name, Action<V1PersistentVolumeSpec> configure)
+        {
+            var pv = K8s.Pv(name);
+            pv.Spec.HostPath = null;
+            configure(pv.Spec);
+            return pv;
+        }
+
+        var graph = GraphBuilder.Build(K8s.Snapshot(
+            K8s.Pv("host"),
+            With("nfs", s => s.Nfs = new V1NFSVolumeSource { Server = "nas.lan", Path = "/export/media" }),
+            With("csi", s => s.Csi = new V1CSIPersistentVolumeSource { Driver = "driver.longhorn.io", VolumeHandle = "pvc-123", FsType = "ext4" }),
+            With("local", s =>
+            {
+                s.Local = new V1LocalVolumeSource { Path = "/mnt/disk1" };
+                s.NodeAffinity = new V1VolumeNodeAffinity
+                {
+                    Required = new V1NodeSelector
+                    {
+                        NodeSelectorTerms =
+                        [
+                            new V1NodeSelectorTerm
+                            {
+                                MatchExpressions =
+                                [
+                                    new V1NodeSelectorRequirement { Key = "kubernetes.io/hostname", OperatorProperty = "In", Values = ["worker-1"] },
+                                    new V1NodeSelectorRequirement { Key = "topology.kubernetes.io/zone", OperatorProperty = "In", Values = ["rack-a"] },
+                                ],
+                            },
+                        ],
+                    },
+                };
+            }),
+            With("iscsi", s => s.Iscsi = new V1ISCSIPersistentVolumeSource { TargetPortal = "10.0.0.5:3260", Iqn = "iqn.2026-01.lan.nas:data", Lun = 2 }),
+            With("exotic", s => s.Cephfs = new V1CephFSPersistentVolumeSource { Monitors = ["10.0.0.6"] })));
+
+        void AssertSource(string name, string type, Dictionary<string, string> details)
+        {
+            var data = Data<PersistentVolumeNodeData>(graph, $"persistentvolume/{name}");
+            Assert.Equal(type, data.SourceType);
+            Assert.Equal(details, data.SourceDetails);
+        }
+
+        AssertSource("host", "HostPath", new() { ["path"] = "/data/host" });
+        AssertSource("nfs", "NFS", new() { ["server"] = "nas.lan", ["path"] = "/export/media" });
+        AssertSource("csi", "CSI", new() { ["driver"] = "driver.longhorn.io", ["volumeHandle"] = "pvc-123", ["fsType"] = "ext4" });
+        AssertSource("local", "Local", new() { ["path"] = "/mnt/disk1" });
+        AssertSource("iscsi", "iSCSI", new() { ["targetPortal"] = "10.0.0.5:3260", ["iqn"] = "iqn.2026-01.lan.nas:data", ["lun"] = "2" });
+        AssertSource("exotic", "Other", new());
+
+        // Only the hostname requirement says which node holds the data.
+        Assert.Equal(["worker-1"], Data<PersistentVolumeNodeData>(graph, "persistentvolume/local").NodeNames);
+        Assert.Empty(Data<PersistentVolumeNodeData>(graph, "persistentvolume/nfs").NodeNames);
     }
 
     // ---- Services ----

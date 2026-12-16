@@ -266,11 +266,44 @@ internal static class K8s
         Data = data,
     };
 
-    public static V1PersistentVolumeClaim Pvc(string name, string ns = Ns) => new()
+    /// <param name="volumeName">The PersistentVolume the claim is bound to (<c>spec.volumeName</c>).</param>
+    public static V1PersistentVolumeClaim Pvc(string name, string ns = Ns, string? volumeName = null) => new()
     {
         Metadata = Meta("PersistentVolumeClaim", name, ns),
-        Spec = new V1PersistentVolumeClaimSpec { AccessModes = ["ReadWriteOnce"] },
+        Spec = new V1PersistentVolumeClaimSpec { AccessModes = ["ReadWriteOnce"], VolumeName = volumeName },
         Status = new V1PersistentVolumeClaimStatus { Phase = "Bound" },
+    };
+
+    /// <summary>A hostPath PersistentVolume, bound to <paramref name="claim"/> (claimRef with its UID) when one is given.</summary>
+    public static V1PersistentVolume Pv(string name, V1PersistentVolumeClaim? claim = null, string? storageClass = null) => new()
+    {
+        Metadata = Meta("PersistentVolume", name, null),
+        Spec = new V1PersistentVolumeSpec
+        {
+            Capacity = new Dictionary<string, ResourceQuantity> { ["storage"] = new("1Gi") },
+            AccessModes = ["ReadWriteOnce"],
+            PersistentVolumeReclaimPolicy = "Delete",
+            StorageClassName = storageClass,
+            HostPath = new V1HostPathVolumeSource { Path = $"/data/{name}" },
+            ClaimRef = claim is null
+                ? null
+                : new V1ObjectReference
+                {
+                    Kind = "PersistentVolumeClaim",
+                    NamespaceProperty = claim.Metadata.NamespaceProperty,
+                    Name = claim.Metadata.Name,
+                    Uid = claim.Metadata.Uid,
+                },
+        },
+        Status = new V1PersistentVolumeStatus { Phase = claim is null ? "Available" : "Bound" },
+    };
+
+    public static V1StorageClass StorageClass(string name, string provisioner = "rancher.io/local-path", bool isDefault = false) => new()
+    {
+        Metadata = Meta("StorageClass", name, null, annotations: isDefault
+            ? new Dictionary<string, string> { ["storageclass.kubernetes.io/is-default-class"] = "true" }
+            : null),
+        Provisioner = provisioner,
     };
 
     /// <summary>Fills a <see cref="ClusterSnapshot"/> the way the informers do: one dictionary per kind, keyed by UID.</summary>
@@ -299,6 +332,8 @@ internal static class K8s
                 V1ConfigMap x => snapshot.ConfigMaps.TryAdd(uid, x),
                 V1Secret x => snapshot.Secrets.TryAdd(uid, x),
                 V1PersistentVolumeClaim x => snapshot.PersistentVolumeClaims.TryAdd(uid, x),
+                V1PersistentVolume x => snapshot.PersistentVolumes.TryAdd(uid, x),
+                V1StorageClass x => snapshot.StorageClasses.TryAdd(uid, x),
                 _ => throw new ArgumentException($"ClusterSnapshot does not hold {obj.GetType().Name} objects."),
             };
             if (!added) throw new ArgumentException($"Two fixture objects share the UID '{uid}'.");
@@ -306,12 +341,14 @@ internal static class K8s
         return snapshot;
     }
 
-    private static V1ObjectMeta Meta(string kind, string name, string? ns, Dictionary<string, string>? labels = null) => new()
+    private static V1ObjectMeta Meta(
+        string kind, string name, string? ns, Dictionary<string, string>? labels = null, Dictionary<string, string>? annotations = null) => new()
     {
         Name = name,
         NamespaceProperty = ns,
         Uid = Uid(kind, ns, name),
         Labels = labels,
+        Annotations = annotations,
     };
 
     private static V1PodTemplateSpec PodTemplate() => new() { Spec = new V1PodSpec { Containers = [Container()] } };

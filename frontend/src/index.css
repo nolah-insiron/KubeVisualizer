@@ -48,6 +48,7 @@
   --color-k8s-node: oklch(0.7 0.02 260);
   --color-k8s-volume: oklch(0.72 0.1 60);
   --color-k8s-persistentvolumeclaim: oklch(0.72 0.12 45);
+  --color-k8s-persistentvolume: oklch(0.76 0.11 75);
 }
 
 /* Dark is this app's default theme - no .dark class needed on <html>. */

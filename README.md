@@ -3,7 +3,7 @@
 An interactive, dark-themed architecture diagram for a live Kubernetes cluster.
 Connects to your cluster, discovers Namespaces / Deployments / ReplicaSets /
 StatefulSets / DaemonSets / CronJobs / Jobs / Pods / Services / Ingresses / ConfigMaps /
-Secrets / PersistentVolumeClaims / Nodes - plus Traefik IngressRoutes and Gateway API
+Secrets / PersistentVolumeClaims / PersistentVolumes / Nodes - plus Traefik IngressRoutes and Gateway API
 Gateways / HTTPRoutes where those are installed - and renders them - and the
 relationships between them - as a [React Flow](https://reactflow.dev) graph that
 updates live as the cluster changes.
@@ -331,10 +331,11 @@ to publish an unreleased commit; that image is tagged `:sha-<short>` only.
 (`get`/`list`/`watch`) access, cluster-wide, to:
 
 - core: `namespaces`, `pods`, `services`, `configmaps`, `secrets`, `nodes`,
-  `persistentvolumeclaims`
+  `persistentvolumeclaims`, `persistentvolumes`
 - `apps`: `deployments`, `replicasets`, `statefulsets`, `daemonsets`
 - `batch`: `jobs`, `cronjobs`
 - `networking.k8s.io`: `ingresses`
+- `storage.k8s.io`: `storageclasses`
 - `traefik.io`: `ingressroutes`; `gateway.networking.k8s.io`: `gateways`, `httproutes` -
   only read where those CRDs exist
 
@@ -399,6 +400,12 @@ Ingress host too.
   auto-laid-out left-to-right following ownership (Deployment → ReplicaSet → Pod,
   StatefulSet / DaemonSet → Pod, CronJob → Job → Pod)
   and reference (Service → Pod, Ingress → Service, Pod → ConfigMap/Secret) direction.
+- **Storage**: a PVC links to the PersistentVolume it is bound to. PVs sit in a lane
+  of their own below the namespaces (like Nodes, they belong to no namespace); their
+  details show capacity, access modes, reclaim policy, the StorageClass with its
+  provisioner, what backs the volume (NFS server and path, hostPath, local path, CSI
+  driver and volume handle) and, for node-local storage, which node holds the data.
+  Under a namespace filter only the PVs bound to that namespace's claims stay visible.
 - **Routing beyond Ingress**: a Traefik `IngressRoute` (`traefik.io/v1alpha1`) links
   to the Services its routes name; a Gateway API `Gateway` links to the `HTTPRoute`s
   attached to it, and each `HTTPRoute` to its backend Services
@@ -407,7 +414,7 @@ Ingress host too.
 
 ## Scope / known limits
 
-- Designed for small/medium clusters (the backend lists + watches 14 resource kinds, 17 with the optional ones,
+- Designed for small/medium clusters (the backend lists + watches 16 resource kinds, 19 with the optional ones,
   cluster-wide from a single instance, and rebuilds the whole graph on every
   debounced change) - not validated against clusters with thousands of nodes.
 - A single admin token instead of user accounts, no persistence, no multi-cluster support. One backend instance talks to

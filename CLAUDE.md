@@ -108,7 +108,7 @@ public record KubeEdge(string Source, string Target, string Relation, object? Da
 
 `Type` is one of `Namespace`/`Deployment`/`ReplicaSet`/`StatefulSet`/`DaemonSet`/
 `CronJob`/`Job`/`Pod`/`Service`/`Ingress`/`IngressRoute`/`Gateway`/`HTTPRoute`/
-`ConfigMap`/`Secret`/`Node`/`Volume`/`PersistentVolumeClaim` and selects both the frontend's React Flow node
+`ConfigMap`/`Secret`/`Node`/`Volume`/`PersistentVolumeClaim`/`PersistentVolume` and selects both the frontend's React Flow node
 component and which typed record in `backend/Models/NodeData/` fills `Data`. `Id` is
 a stable, human-readable key (`{kind}/{namespace}/{name}`, `{kind}/{name}` for
 cluster-scoped kinds, `volume/{namespace}/{pod}/{volume}` for a pod's synthetic
@@ -117,7 +117,7 @@ emptyDir/hostPath Volume node), built by `Graph/IdBuilder.cs`. IDs must be uniqu
 which k8s names cannot contain — never with `-`. They are **not** the k8s UID, because
 the UID changes across pod recreation but the frontend cares about logical identity
 across graph rebuilds. `Relation` on an edge is one of `owns`/`selects`/`routes`/
-`references`/`mounts`/`scheduled-on`.
+`references`/`mounts`/`binds`/`scheduled-on`.
 
 ### Backend pipeline (`backend/`)
 
@@ -142,6 +142,8 @@ across graph rebuilds. `Relation` on an edge is one of `owns`/`selects`/`routes`
      failure - the store is emptied, the kind counts as synced and healthy, and it is
      tried again every minute. Never make a kind every cluster has optional: its 403
      would then show as "no such objects" instead of failing readiness.
+   - `StorageClass` is watched but is no node: `GraphBuilder` only reads it to describe
+     a PersistentVolume's class.
    - The client has no models for those CRDs: `Kubernetes/CustomResources/` holds
      hand-written ones with only the fields `GraphBuilder` reads (`[JsonPropertyName]`
      on every property), listed through `CustomObjects.ListCustomObjectForAllNamespacesAsync<T>`
@@ -220,8 +222,11 @@ a status re-check, and leaving the authenticated state resets the graph store.
    `graph/layout.ts`.
 3. `graph/layout.ts` is a two-level dagre layout: each namespace's members are laid
    out independently (`rankdir: 'LR'`, following ownership/reference direction),
-   namespace boxes are then packed into rows, and cluster-scoped `Node` resources go
-   in their own lane below. Node height is *estimated* per type from its data
+   namespace boxes are then packed into rows, and the cluster-scoped kinds
+   (`graph/clusterScoped.ts`: `Node`, `PersistentVolume`) go below, one wrapped lane
+   per kind. Their data records have no `Namespace`, their cards take edges on a top
+   handle, and under a namespace filter `filters.ts` keeps only the ones a visible node
+   points at (`scheduled-on`, `binds`) - a new cluster-scoped kind needs all three. Node height is *estimated* per type from its data
    (container count, port count, etc.) since dagre needs a size up front and doesn't
    measure real DOM — if a node component's content grows, bump its estimate here or
    cards will visually overlap. A node's position is preserved across relayouts once

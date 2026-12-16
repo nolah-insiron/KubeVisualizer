@@ -31,6 +31,10 @@ public class ClusterSnapshot
     public ConcurrentDictionary<string, V1ConfigMap> ConfigMaps { get; } = new();
     public ConcurrentDictionary<string, V1Secret> Secrets { get; } = new();
     public ConcurrentDictionary<string, V1PersistentVolumeClaim> PersistentVolumeClaims { get; } = new();
+    public ConcurrentDictionary<string, V1PersistentVolume> PersistentVolumes { get; } = new();
+
+    /// <summary>Not graph nodes: only read to describe the class of a PersistentVolume.</summary>
+    public ConcurrentDictionary<string, V1StorageClass> StorageClasses { get; } = new();
 
     public object CountsSnapshot() => new
     {
@@ -51,5 +55,7 @@ public class ClusterSnapshot
         configMaps = ConfigMaps.Count,
         secrets = Secrets.Count,
         persistentVolumeClaims = PersistentVolumeClaims.Count,
+        persistentVolumes = PersistentVolumes.Count,
+        storageClasses = StorageClasses.Count,
     };
 }

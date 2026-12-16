@@ -17,6 +17,7 @@ import { SecretNode } from './SecretNode'
 import { WorkerNodeNode } from './WorkerNodeNode'
 import { VolumeNode } from './VolumeNode'
 import { PersistentVolumeClaimNode } from './PersistentVolumeClaimNode'
+import { PersistentVolumeNode } from './PersistentVolumeNode'
 
 export const nodeTypes: NodeTypes = {
   Namespace: NamespaceGroupNode,
@@ -37,4 +38,5 @@ export const nodeTypes: NodeTypes = {
   Node: WorkerNodeNode,
   Volume: VolumeNode,
   PersistentVolumeClaim: PersistentVolumeClaimNode,
+  PersistentVolume: PersistentVolumeNode,
 }

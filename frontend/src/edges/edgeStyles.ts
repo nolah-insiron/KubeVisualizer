@@ -8,6 +8,7 @@ const RELATION_LABEL: Record<EdgeRelation, string> = {
   routes: 'routes',
   references: 'references',
   mounts: 'mounts',
+  binds: 'binds',
   'scheduled-on': 'scheduled on',
 }
 
@@ -43,6 +44,12 @@ export function edgeStyleFor(relation: EdgeRelation): Partial<Edge> {
     case 'mounts':
       return {
         style: { stroke: 'var(--color-k8s-volume)', strokeWidth: 1.25, strokeDasharray: '3 5' },
+        markerEnd: marker,
+        label: RELATION_LABEL[relation],
+      }
+    case 'binds':
+      return {
+        style: { stroke: 'var(--color-k8s-persistentvolume)', strokeWidth: 1.5 },
         markerEnd: marker,
         label: RELATION_LABEL[relation],
       }
