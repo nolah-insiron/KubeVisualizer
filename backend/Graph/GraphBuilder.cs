@@ -94,7 +94,7 @@ public static class GraphBuilder
 
             foreach (var (volume, type, sourceName) in RelationshipResolver.ScanStandaloneVolumes(pod.Spec))
             {
-                var volumeId = IdBuilder.Namespaced("volume", pod.Metadata.NamespaceProperty, $"{pod.Metadata.Name}-{volume.Name}");
+                var volumeId = IdBuilder.PodVolume(pod.Metadata.NamespaceProperty, pod.Metadata.Name, volume.Name);
                 nodes.Add(new KubeNode(volumeId, "Volume", volume.Name, new VolumeNodeData(
                     pod.Metadata.NamespaceProperty,
                     type,

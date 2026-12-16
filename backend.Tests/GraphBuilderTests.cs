@@ -267,12 +267,12 @@ public class GraphBuilderTests
 
         Assert.Equal(
             [
-                new KubeEdge("pod/shop/web-1", "volume/shop/web-1-cache", "mounts"),
-                new KubeEdge("pod/shop/web-1", "volume/shop/web-1-host-logs", "mounts"),
+                new KubeEdge("pod/shop/web-1", "volume/shop/web-1/cache", "mounts"),
+                new KubeEdge("pod/shop/web-1", "volume/shop/web-1/host-logs", "mounts"),
             ],
             Sorted(graph.Edges));
 
-        var cache = Assert.Single(graph.Nodes, n => n.Id == "volume/shop/web-1-cache");
+        var cache = Assert.Single(graph.Nodes, n => n.Id == "volume/shop/web-1/cache");
         Assert.Equal("Volume", cache.Type);
         Assert.Equal("cache", cache.Name);
         var cacheData = Assert.IsType<VolumeNodeData>(cache.Data);
@@ -280,10 +280,79 @@ public class GraphBuilderTests
         Assert.Null(cacheData.SourceName);
         Assert.Equal(["app", "sidecar"], cacheData.MountedByContainers);
 
-        var hostLogs = Data<VolumeNodeData>(graph, "volume/shop/web-1-host-logs");
+        var hostLogs = Data<VolumeNodeData>(graph, "volume/shop/web-1/host-logs");
         Assert.Equal("HostPath", hostLogs.VolumeType);
         Assert.Equal("/var/log", hostLogs.SourceName);
         Assert.Empty(hostLogs.MountedByContainers);
+    }
+
+    /// <summary>
+    /// Regression for #32: with '-' between pod and volume name both of these were
+    /// "volume/shop/web-cache-tmp", and GraphDiff (which keys by ID) threw on the duplicate.
+    /// </summary>
+    [Fact]
+    public void Volumes_of_pods_whose_names_extend_each_other_get_distinct_ids()
+    {
+        static V1PodSpec WithEmptyDir(string volumeName) => new()
+        {
+            Containers = [K8s.Container()],
+            Volumes = [new V1Volume { Name = volumeName, EmptyDir = new V1EmptyDirVolumeSource() }],
+        };
+
+        var graph = GraphBuilder.Build(K8s.Snapshot(
+            K8s.Pod("web", spec: WithEmptyDir("cache-tmp")),
+            K8s.Pod("web-cache", spec: WithEmptyDir("tmp"))));
+
+        Assert.Equal(
+            ["volume/shop/web-cache/tmp", "volume/shop/web/cache-tmp"],
+            graph.Nodes.Where(n => n.Type == "Volume").Select(n => n.Id).Order(StringComparer.Ordinal));
+        Assert.Equal(
+            [
+                new KubeEdge("pod/shop/web", "volume/shop/web/cache-tmp", "mounts"),
+                new KubeEdge("pod/shop/web-cache", "volume/shop/web-cache/tmp", "mounts"),
+            ],
+            Sorted(graph.Edges));
+        // Threw ArgumentException (duplicate dictionary key) before the fix.
+        Assert.True(GraphDiff.Compute(graph, graph).IsEmpty);
+    }
+
+    /// <summary>
+    /// Node IDs are the frontend's React Flow keys and GraphDiff's dictionary keys, so a
+    /// duplicate anywhere breaks both. Builds one object of every kind, plus the synthetic
+    /// Volume nodes, all sharing the same name, and checks no two nodes share an ID.
+    /// </summary>
+    [Fact]
+    public void Node_ids_are_unique_even_when_every_object_has_the_same_name()
+    {
+        const string name = "app";
+        var graph = GraphBuilder.Build(K8s.Snapshot(
+            K8s.Namespace(name),
+            K8s.Node(name),
+            K8s.Deployment(name),
+            K8s.ReplicaSet(name),
+            K8s.Pod(name, spec: new V1PodSpec
+            {
+                Containers = [K8s.Container()],
+                Volumes =
+                [
+                    new V1Volume { Name = name, EmptyDir = new V1EmptyDirVolumeSource() },
+                    new V1Volume { Name = "logs", HostPath = new V1HostPathVolumeSource { Path = "/var/log" } },
+                ],
+            }),
+            K8s.Pod(name, ns: "other", spec: new V1PodSpec
+            {
+                Containers = [K8s.Container()],
+                Volumes = [new V1Volume { Name = name, EmptyDir = new V1EmptyDirVolumeSource() }],
+            }),
+            K8s.Service(name),
+            K8s.Ingress(name),
+            K8s.ConfigMap(name),
+            K8s.Secret(name),
+            K8s.Pvc(name)));
+
+        // 11 objects + 3 synthetic Volume nodes.
+        Assert.Equal(14, graph.Nodes.Count);
+        Assert.Equal(graph.Nodes.Count, graph.Nodes.Select(n => n.Id).Distinct().Count());
     }
 
     [Fact]

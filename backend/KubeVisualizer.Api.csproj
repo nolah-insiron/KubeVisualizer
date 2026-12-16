@@ -12,4 +12,8 @@
     <PackageReference Include="KubernetesClient" Version="21.0.41" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="KubeVisualizer.Api.Tests" />
+  </ItemGroup>
+
 </Project>
