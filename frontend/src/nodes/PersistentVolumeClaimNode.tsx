@@ -17,7 +17,6 @@ export function PersistentVolumeClaimNode({ data, selected }: NodeProps<Persiste
       subtitle={<StatusBadge status={data.phase} />}
       selected={selected}
       dimmed={data.dimmed}
-      hasSource={false}
       width={220}
     >
       <FieldRow label="Capacity" value={data.capacityStorage ?? data.requestedStorage ?? '—'} />

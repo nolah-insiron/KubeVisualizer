@@ -20,6 +20,7 @@ export type KubeNodeType =
   | 'Node'
   | 'Volume'
   | 'PersistentVolumeClaim'
+  | 'PersistentVolume'
 
 export interface KubeGraph {
   nodes: KubeNode[]
@@ -33,7 +34,7 @@ export interface KubeNode {
   data: unknown
 }
 
-export type EdgeRelation = 'owns' | 'selects' | 'routes' | 'references' | 'mounts' | 'scheduled-on'
+export type EdgeRelation = 'owns' | 'selects' | 'routes' | 'references' | 'mounts' | 'binds' | 'scheduled-on'
 
 export interface ServicePortMapping {
   servicePort: number
@@ -344,4 +345,35 @@ export interface PersistentVolumeClaimNodeData {
   accessModes: string[]
   boundVolumeName: string | null
   labels: Record<string, string>
+}
+
+/** The StorageClass a PersistentVolume was provisioned from. */
+export interface StorageClassInfo {
+  provisioner: string
+  reclaimPolicy: string
+  volumeBindingMode: string
+  allowVolumeExpansion: boolean
+  isDefault: boolean
+}
+
+/** Cluster-scoped, so no `namespace` - the claim it is bound to has one. */
+export interface PersistentVolumeNodeData {
+  phase: string
+  capacity: string | null
+  accessModes: string[]
+  reclaimPolicy: string
+  volumeMode: string
+  storageClassName: string | null
+  /** null for a class-less volume or when that class no longer exists. */
+  storageClass: StorageClassInfo | null
+  /** NFS, HostPath, Local, CSI, iSCSI or Other. */
+  sourceType: string
+  /** e.g. server + path for NFS, driver + volumeHandle for CSI. */
+  sourceDetails: Record<string, string>
+  claimNamespace: string | null
+  claimName: string | null
+  /** Nodes the volume's node affinity pins it to (node-local storage). */
+  nodeNames: string[]
+  labels: Record<string, string>
+  annotations: Record<string, string>
 }

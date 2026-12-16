@@ -1,9 +1,10 @@
 import type { Edge, Node } from 'reactflow'
 import type { KubeEdge, KubeGraph, KubeNode } from '@/api/types'
 import { edgeStyleFor } from '@/edges/edgeStyles'
+import { isClusterScoped } from './clusterScoped'
 
 function namespaceOf(node: KubeNode): string | undefined {
-  if (node.type === 'Namespace' || node.type === 'Node') return undefined
+  if (node.type === 'Namespace' || isClusterScoped(node.type)) return undefined
   const data = node.data as { namespace?: string }
   return data?.namespace
 }

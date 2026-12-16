@@ -16,6 +16,7 @@ import {
   Waypoints,
   DoorOpen,
   Split,
+  Cylinder,
   type LucideIcon,
 } from 'lucide-react'
 import type { KubeNodeType } from '@/api/types'
@@ -39,4 +40,5 @@ export const RESOURCE_META: Record<KubeNodeType, { icon: LucideIcon; accent: str
   Node: { icon: Server, accent: 'var(--color-k8s-node)', label: 'Node' },
   Volume: { icon: Database, accent: 'var(--color-k8s-volume)', label: 'Volume' },
   PersistentVolumeClaim: { icon: HardDrive, accent: 'var(--color-k8s-persistentvolumeclaim)', label: 'PVC' },
+  PersistentVolume: { icon: Cylinder, accent: 'var(--color-k8s-persistentvolume)', label: 'PV' },
 }

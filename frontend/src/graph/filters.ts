@@ -3,6 +3,7 @@ import type { Edge, Node } from 'reactflow'
 import { useGraphStore } from './graphStore'
 import { useUiStore } from './uiStore'
 import type { KubeNodeType } from '@/api/types'
+import { isClusterScoped } from './clusterScoped'
 
 function nodeNamespace(node: Node): string | undefined {
   const data = node.data as { namespace?: string }
@@ -30,19 +31,21 @@ export function useVisibleGraph(): { nodes: Node[]; edges: Edge[] } {
         hiddenIds.add(node.id)
         continue
       }
-      if (type !== 'Node' && namespaceFilter !== 'all' && nodeNamespace(node) !== namespaceFilter) {
+      if (!isClusterScoped(type) && namespaceFilter !== 'all' && nodeNamespace(node) !== namespaceFilter) {
         hiddenIds.add(node.id)
       }
     }
 
-    // Under a namespace filter, only keep cluster nodes that host a still-visible pod.
+    // Under a namespace filter, only keep the cluster-scoped nodes that something still
+    // visible uses: the Node a visible pod runs on, the PersistentVolume a visible claim binds.
     if (namespaceFilter !== 'all') {
-      const usedNodes = new Set<string>()
+      const used = new Set<string>()
       for (const e of edges) {
-        if (e.data?.relation === 'scheduled-on' && !hiddenIds.has(e.source)) usedNodes.add(e.target)
+        const relation = e.data?.relation
+        if ((relation === 'scheduled-on' || relation === 'binds') && !hiddenIds.has(e.source)) used.add(e.target)
       }
       for (const node of nodes) {
-        if (node.type === 'Node' && !usedNodes.has(node.id)) hiddenIds.add(node.id)
+        if (isClusterScoped(node.type) && !used.has(node.id)) hiddenIds.add(node.id)
       }
     }
 

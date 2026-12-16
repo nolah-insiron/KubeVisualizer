@@ -1,5 +1,6 @@
 import dagre from '@dagrejs/dagre'
 import type { Edge, Node } from 'reactflow'
+import { CLUSTER_SCOPED_TYPES, isClusterScoped } from './clusterScoped'
 
 const NODE_WIDTH: Record<string, number> = {
   Namespace: 260,
@@ -20,6 +21,7 @@ const NODE_WIDTH: Record<string, number> = {
   Node: 220,
   Volume: 200,
   PersistentVolumeClaim: 220,
+  PersistentVolume: 220,
 }
 const DEFAULT_WIDTH = 240
 const BASE_HEIGHT = 90
@@ -74,6 +76,7 @@ function estimateHeight(node: Node): number {
     case 'Volume':
       return BASE_HEIGHT
     case 'PersistentVolumeClaim':
+    case 'PersistentVolume':
       return BASE_HEIGHT + 60
     default:
       return BASE_HEIGHT
@@ -126,17 +129,16 @@ export interface LayoutResult {
 /**
  * Two-level layout: each namespace's members are laid out independently with dagre,
  * then namespace boxes are packed in a simple grid, and cluster-scoped nodes (worker
- * Nodes) are placed in their own lane below everything else.
+ * Nodes, PersistentVolumes) are placed below everything else, one lane per kind.
  */
 export function layoutGraph(nodes: Node[], edges: Edge[]): LayoutResult {
   const positions = new Map<string, { x: number; y: number }>()
   const namespaceSizes = new Map<string, { width: number; height: number }>()
 
-  const clusterScoped = nodes.filter((n) => n.type === 'Node')
   const namespaceNodes = nodes.filter((n) => n.type === 'Namespace')
   const byNamespace = new Map<string, Node[]>()
   for (const node of nodes) {
-    if (node.type === 'Namespace' || node.type === 'Node') continue
+    if (node.type === 'Namespace' || isClusterScoped(node.type)) continue
     const ns = node.parentId
     if (!ns) continue
     if (!byNamespace.has(ns)) byNamespace.set(ns, [])
@@ -182,11 +184,26 @@ export function layoutGraph(nodes: Node[], edges: Edge[]): LayoutResult {
 
   cursorY += rowHeight + gap
 
-  const clusterY = cursorY
-  let clusterX = 40
-  for (const node of clusterScoped) {
-    positions.set(node.id, { x: clusterX, y: clusterY })
-    clusterX += (NODE_WIDTH[node.type ?? ''] ?? DEFAULT_WIDTH) + 40
+  // One lane per cluster-scoped kind, wrapped like the namespace rows so a cluster with
+  // dozens of PersistentVolumes does not become one endless strip.
+  for (const type of CLUSTER_SCOPED_TYPES) {
+    const lane = nodes.filter((n) => n.type === type)
+    if (lane.length === 0) continue
+
+    const width = NODE_WIDTH[type] ?? DEFAULT_WIDTH
+    let laneX = 40
+    let laneRowHeight = 0
+    for (const node of lane) {
+      if (laneX > 40 && laneX + width > rowMaxWidth) {
+        laneX = 40
+        cursorY += laneRowHeight + 40
+        laneRowHeight = 0
+      }
+      positions.set(node.id, { x: laneX, y: cursorY })
+      laneX += width + 40
+      laneRowHeight = Math.max(laneRowHeight, estimateHeight(node))
+    }
+    cursorY += laneRowHeight + gap
   }
 
   for (const id of nodeIds) {

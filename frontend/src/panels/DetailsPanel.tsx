@@ -21,6 +21,7 @@ import { SecretDetails } from './SecretDetails'
 import { WorkerNodeDetails } from './WorkerNodeDetails'
 import { VolumeDetails } from './VolumeDetails'
 import { PersistentVolumeClaimDetails } from './PersistentVolumeClaimDetails'
+import { PersistentVolumeDetails } from './PersistentVolumeDetails'
 
 const DETAIL_COMPONENTS: Record<KubeNodeType, React.ComponentType<{ data: unknown; id: string }>> = {
   Namespace: NamespaceDetails,
@@ -41,6 +42,7 @@ const DETAIL_COMPONENTS: Record<KubeNodeType, React.ComponentType<{ data: unknow
   Node: WorkerNodeDetails,
   Volume: VolumeDetails,
   PersistentVolumeClaim: PersistentVolumeClaimDetails,
+  PersistentVolume: PersistentVolumeDetails,
 }
 
 export function DetailsPanel() {

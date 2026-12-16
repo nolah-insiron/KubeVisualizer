@@ -123,6 +123,16 @@ public class ClusterWatchService(
                 (rv, onError, ct) => client.CoreV1.WatchListPersistentVolumeClaimForAllNamespacesAsync(
                     allowWatchBookmarks: true, resourceVersion: rv, onError: onError, cancellationToken: ct),
                 stoppingToken),
+            Informer("PersistentVolume", snapshot.PersistentVolumes,
+                ct => client.CoreV1.ListPersistentVolumeAsync(cancellationToken: ct),
+                (rv, onError, ct) => client.CoreV1.WatchListPersistentVolumeAsync(
+                    allowWatchBookmarks: true, resourceVersion: rv, onError: onError, cancellationToken: ct),
+                stoppingToken),
+            Informer("StorageClass", snapshot.StorageClasses,
+                ct => client.StorageV1.ListStorageClassAsync(cancellationToken: ct),
+                (rv, onError, ct) => client.StorageV1.WatchListStorageClassAsync(
+                    allowWatchBookmarks: true, resourceVersion: rv, onError: onError, cancellationToken: ct),
+                stoppingToken),
         };
 
         // Each informer retries its first list on its own (with backoff), so this waits

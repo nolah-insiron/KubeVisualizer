@@ -134,6 +134,40 @@ public static class RelationshipResolver
             .Select(v => v.PersistentVolumeClaim.ClaimName)
             .Distinct();
 
+    /// <summary>
+    /// The PersistentVolume a claim is bound to: the one <c>spec.volumeName</c> names,
+    /// unless that volume's claimRef says it belongs to a different claim - another one,
+    /// or an earlier claim of the same name (same namespace and name, different UID),
+    /// which is what a Released volume still points at after its claim was recreated.
+    /// </summary>
+    public static V1PersistentVolume? FindBoundVolume(V1PersistentVolumeClaim claim, IEnumerable<V1PersistentVolume> volumes)
+    {
+        var volumeName = claim.Spec?.VolumeName;
+        if (string.IsNullOrEmpty(volumeName)) return null;
+
+        var volume = volumes.FirstOrDefault(v => v.Metadata.Name == volumeName);
+        if (volume?.Spec?.ClaimRef is not { } claimRef) return volume;
+
+        var sameClaim = claimRef.NamespaceProperty == claim.Metadata.NamespaceProperty
+            && claimRef.Name == claim.Metadata.Name
+            && (string.IsNullOrEmpty(claimRef.Uid) || claimRef.Uid == claim.Metadata.Uid);
+        return sameClaim ? volume : null;
+    }
+
+    /// <summary>
+    /// The nodes a PersistentVolume's required node affinity pins it to by name
+    /// (<c>kubernetes.io/hostname In [...]</c> or a <c>metadata.name</c> field match) - how
+    /// local-path, Longhorn-local and other node-local volumes say where the data lives.
+    /// </summary>
+    public static IEnumerable<string> ScanPinnedNodeNames(V1PersistentVolume volume) =>
+        (volume.Spec?.NodeAffinity?.Required?.NodeSelectorTerms ?? [])
+            .SelectMany(term =>
+                (term.MatchExpressions ?? []).Where(e => e.Key == "kubernetes.io/hostname")
+                    .Concat((term.MatchFields ?? []).Where(f => f.Key == "metadata.name")))
+            .Where(requirement => requirement.OperatorProperty == "In")
+            .SelectMany(requirement => requirement.Values ?? [])
+            .Distinct();
+
     public static IEnumerable<string> MountingContainers(V1PodSpec spec, string volumeName) =>
         spec.Containers
             .Where(c => c.VolumeMounts?.Any(vm => vm.Name == volumeName) == true)

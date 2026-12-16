@@ -34,12 +34,27 @@ public static class GraphBuilder
         // Helm stores one release-history Secret per revision; they're pure noise here.
         var secrets = snapshot.Secrets.Values.Where(s => s.Type != "helm.sh/release.v1").ToList();
         var pvcs = snapshot.PersistentVolumeClaims.Values.ToList();
+        var pvs = snapshot.PersistentVolumes.Values.ToList();
+        var storageClasses = snapshot.StorageClasses.Values.ToList();
 
         foreach (var ns in namespaces) nodes.Add(BuildNamespaceNode(ns));
         foreach (var n in workerNodes) nodes.Add(BuildWorkerNode(n));
         foreach (var cm in configMaps) nodes.Add(BuildConfigMapNode(cm));
         foreach (var s in secrets) nodes.Add(BuildSecretNode(s));
-        foreach (var pvc in pvcs) nodes.Add(BuildPersistentVolumeClaimNode(pvc));
+        foreach (var pv in pvs) nodes.Add(BuildPersistentVolumeNode(pv, storageClasses));
+
+        foreach (var pvc in pvcs)
+        {
+            nodes.Add(BuildPersistentVolumeClaimNode(pvc));
+
+            if (RelationshipResolver.FindBoundVolume(pvc, pvs) is { } boundVolume)
+            {
+                edges.Add(new KubeEdge(
+                    Id("persistentvolumeclaim", pvc.Metadata),
+                    IdBuilder.ClusterScoped("persistentvolume", boundVolume.Metadata.Name),
+                    "binds"));
+            }
+        }
         foreach (var sts in statefulSets) nodes.Add(BuildStatefulSetNode(sts, pvcs));
         foreach (var ds in daemonSets) nodes.Add(BuildDaemonSetNode(ds));
         foreach (var cronJob in cronJobs) nodes.Add(BuildCronJobNode(cronJob));
@@ -597,6 +612,94 @@ public static class GraphBuilder
                 (pvc.Status?.AccessModes ?? pvc.Spec.AccessModes ?? new List<string>()).ToList(),
                 pvc.Spec.VolumeName,
                 Labels(pvc.Metadata)));
+    }
+
+    private static KubeNode BuildPersistentVolumeNode(V1PersistentVolume pv, IReadOnlyList<V1StorageClass> storageClasses)
+    {
+        var spec = pv.Spec;
+        var capacity = spec?.Capacity is { } c && c.TryGetValue("storage", out var quantity) ? quantity.ToString() : null;
+        var className = string.IsNullOrEmpty(spec?.StorageClassName) ? null : spec.StorageClassName;
+        var storageClass = className is null ? null : storageClasses.FirstOrDefault(sc => sc.Metadata.Name == className);
+        var (sourceType, sourceDetails) = DescribeSource(spec);
+
+        return new KubeNode(
+            IdBuilder.ClusterScoped("persistentvolume", pv.Metadata.Name),
+            "PersistentVolume",
+            pv.Metadata.Name,
+            new PersistentVolumeNodeData(
+                pv.Status?.Phase ?? "Unknown",
+                capacity,
+                (spec?.AccessModes ?? []).ToList(),
+                spec?.PersistentVolumeReclaimPolicy ?? "Retain",
+                spec?.VolumeMode ?? "Filesystem",
+                className,
+                storageClass is null
+                    ? null
+                    : new StorageClassInfo(
+                        storageClass.Provisioner,
+                        storageClass.ReclaimPolicy ?? "Delete",
+                        storageClass.VolumeBindingMode ?? "Immediate",
+                        storageClass.AllowVolumeExpansion ?? false,
+                        storageClass.Metadata.Annotations?.TryGetValue("storageclass.kubernetes.io/is-default-class", out var isDefault) == true
+                            && isDefault == "true"),
+                sourceType,
+                sourceDetails,
+                spec?.ClaimRef?.NamespaceProperty,
+                spec?.ClaimRef?.Name,
+                RelationshipResolver.ScanPinnedNodeNames(pv).ToList(),
+                Labels(pv.Metadata),
+                Annotations(pv.Metadata)));
+    }
+
+    /// <summary>
+    /// What backs a PersistentVolume, for the kinds of storage a homelab tends to run; any
+    /// other volume plugin is reported as "Other" without details.
+    /// </summary>
+    private static (string Type, IReadOnlyDictionary<string, string> Details) DescribeSource(V1PersistentVolumeSpec? spec)
+    {
+        var details = new Dictionary<string, string>();
+        void Add(string key, string? value)
+        {
+            if (!string.IsNullOrEmpty(value)) details[key] = value;
+        }
+
+        string type;
+        if (spec?.Nfs is { } nfs)
+        {
+            type = "NFS";
+            Add("server", nfs.Server);
+            Add("path", nfs.Path);
+        }
+        else if (spec?.Csi is { } csi)
+        {
+            type = "CSI";
+            Add("driver", csi.Driver);
+            Add("volumeHandle", csi.VolumeHandle);
+            Add("fsType", csi.FsType);
+        }
+        else if (spec?.HostPath is { } hostPath)
+        {
+            type = "HostPath";
+            Add("path", hostPath.Path);
+        }
+        else if (spec?.Local is { } local)
+        {
+            type = "Local";
+            Add("path", local.Path);
+        }
+        else if (spec?.Iscsi is { } iscsi)
+        {
+            type = "iSCSI";
+            Add("targetPortal", iscsi.TargetPortal);
+            Add("iqn", iscsi.Iqn);
+            Add("lun", iscsi.Lun.ToString());
+        }
+        else
+        {
+            type = "Other";
+        }
+
+        return (type, details);
     }
 
     private static string Id(string kind, V1ObjectMeta meta) =>

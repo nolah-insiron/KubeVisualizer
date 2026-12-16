@@ -209,6 +209,83 @@ public class RelationshipResolverTests
         Assert.Empty(RelationshipResolver.FindTemplateClaims(statefulSet, "logs", claims));
     }
 
+    // ---- PersistentVolume binding ----
+
+    [Fact]
+    public void Bound_volume_is_the_one_the_claim_names()
+    {
+        var claim = K8s.Pvc("data", volumeName: "pv-data");
+        var volume = K8s.Pv("pv-data", claim: claim);
+
+        Assert.Same(volume, RelationshipResolver.FindBoundVolume(claim, [K8s.Pv("pv-other"), volume]));
+        Assert.Null(RelationshipResolver.FindBoundVolume(K8s.Pvc("pending"), [volume]));
+        Assert.Null(RelationshipResolver.FindBoundVolume(claim, [K8s.Pv("pv-other")]));
+    }
+
+    /// <summary>A pre-bound claim names its volume before the controller has written the volume's claimRef (or its UID).</summary>
+    [Fact]
+    public void Bound_volume_is_matched_while_its_claim_ref_is_still_missing_or_has_no_uid()
+    {
+        var claim = K8s.Pvc("data", volumeName: "pv-data");
+        var unclaimed = K8s.Pv("pv-data");
+        var reserved = K8s.Pv("pv-data", claim: claim);
+        reserved.Spec.ClaimRef.Uid = null;
+
+        Assert.Same(unclaimed, RelationshipResolver.FindBoundVolume(claim, [unclaimed]));
+        Assert.Same(reserved, RelationshipResolver.FindBoundVolume(claim, [reserved]));
+    }
+
+    /// <summary>
+    /// spec.volumeName is only the claim's side of the story. A volume that says it belongs
+    /// to someone else is not bound to this claim: another claim, the same name in another
+    /// namespace, or - a Released volume - a deleted claim this one was recreated after.
+    /// </summary>
+    [Fact]
+    public void Volume_claimed_by_someone_else_is_not_bound_to_the_claim_that_names_it()
+    {
+        var claim = K8s.Pvc("data", volumeName: "pv-data");
+        var takenByAnotherClaim = K8s.Pv("pv-data", claim: K8s.Pvc("other"));
+        var takenInAnotherNamespace = K8s.Pv("pv-data", claim: K8s.Pvc("data", ns: "other"));
+        var releasedByPreviousClaim = K8s.Pv("pv-data", claim: claim);
+        releasedByPreviousClaim.Spec.ClaimRef.Uid = "uid-of-the-deleted-claim";
+
+        Assert.Null(RelationshipResolver.FindBoundVolume(claim, [takenByAnotherClaim]));
+        Assert.Null(RelationshipResolver.FindBoundVolume(claim, [takenInAnotherNamespace]));
+        Assert.Null(RelationshipResolver.FindBoundVolume(claim, [releasedByPreviousClaim]));
+    }
+
+    [Fact]
+    public void Pinned_node_names_come_from_hostname_expressions_and_name_fields()
+    {
+        static V1NodeSelectorRequirement Requirement(string key, string op, params string[] values) =>
+            new() { Key = key, OperatorProperty = op, Values = values };
+
+        var volume = K8s.Pv("pv-local");
+        volume.Spec.NodeAffinity = new V1VolumeNodeAffinity
+        {
+            Required = new V1NodeSelector
+            {
+                NodeSelectorTerms =
+                [
+                    new V1NodeSelectorTerm
+                    {
+                        MatchExpressions =
+                        [
+                            Requirement("kubernetes.io/hostname", "In", "worker-1", "worker-2"),
+                            Requirement("kubernetes.io/arch", "In", "arm64"),
+                            // Says where the volume is not, which names no node.
+                            Requirement("kubernetes.io/hostname", "NotIn", "worker-9"),
+                        ],
+                    },
+                    new V1NodeSelectorTerm { MatchFields = [Requirement("metadata.name", "In", "worker-2", "worker-3")] },
+                ],
+            },
+        };
+
+        Assert.Equal(["worker-1", "worker-2", "worker-3"], RelationshipResolver.ScanPinnedNodeNames(volume));
+        Assert.Empty(RelationshipResolver.ScanPinnedNodeNames(K8s.Pv("pv-anywhere")));
+    }
+
     // ---- ConfigMap / Secret reference scanning ----
 
     [Fact]

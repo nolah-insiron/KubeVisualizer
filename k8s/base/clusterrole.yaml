@@ -21,6 +21,7 @@ rules:
       - secrets
       - nodes
       - persistentvolumeclaims
+      - persistentvolumes
     verbs: ["get", "list", "watch"]
   - apiGroups: ["apps"]
     resources:
@@ -37,6 +38,10 @@ rules:
   - apiGroups: ["networking.k8s.io"]
     resources:
       - ingresses
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["storage.k8s.io"]
+    resources:
+      - storageclasses
     verbs: ["get", "list", "watch"]
   # Third-party kinds, read only where their CRDs are installed. A rule for an API
   # group the cluster does not have is harmless.
