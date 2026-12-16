@@ -1,14 +1,27 @@
 import { useState } from 'react'
 import { Eye, EyeOff, Loader2 } from 'lucide-react'
 import type { SecretNodeData } from '@/api/types'
-import { HttpError, revealSecret } from '@/api/client'
+import { HttpError, revealSecret, type RevealedSecret } from '@/api/client'
 import { useFeatureStore } from '@/api/featureStore'
 import { Section, Row, KeyValueList } from './shared'
 import { Button } from '@/components/ui/button'
 
+function revealErrorMessage(status: number | null): string {
+  switch (status) {
+    case 404:
+      return 'Failed to reveal secret. It may have been deleted.'
+    case 403:
+      return "The backend's ServiceAccount is not allowed to read this Secret."
+    case 502:
+      return 'Could not read the Secret from the Kubernetes API. Try again.'
+    default:
+      return 'Failed to reveal secret.'
+  }
+}
+
 export function SecretDetails({ data }: { data: unknown }) {
   const d = data as SecretNodeData & { label: string }
-  const [values, setValues] = useState<Record<string, string> | null>(null)
+  const [values, setValues] = useState<RevealedSecret | null>(null)
   const [revealed, setRevealed] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -31,13 +44,13 @@ export function SecretDetails({ data }: { data: unknown }) {
       setLoading(true)
       setError(null)
       try {
-        const res = await revealSecret(d.namespace, d.label)
-        setValues(res.keys)
+        setValues(await revealSecret(d.namespace, d.label))
       } catch (e) {
         // 404 is either a deleted Secret or reveal turned off since the flags were
         // loaded (backend restarted with a new setting): reload them to tell which.
-        const disabled = e instanceof HttpError && e.status === 404 && (await loadFeatures())?.secretReveal === false
-        setError(disabled ? null : 'Failed to reveal secret. It may have been deleted.')
+        const status = e instanceof HttpError ? e.status : null
+        const disabled = status === 404 && (await loadFeatures())?.secretReveal === false
+        setError(disabled ? null : revealErrorMessage(status))
         setLoading(false)
         return
       }
@@ -60,8 +73,18 @@ export function SecretDetails({ data }: { data: unknown }) {
               <div className="min-w-0 flex-1">
                 <div className="font-mono text-xs text-foreground">{key}</div>
                 {canReveal && revealed.has(key) && values && (
-                  <div className="mt-0.5 truncate break-all font-mono text-[11px] text-amber-400" title={values[key]}>
-                    {values[key]}
+                  <div className="mt-0.5 flex min-w-0 items-center gap-1.5">
+                    {values.binaryKeys.includes(key) && (
+                      <span
+                        className="shrink-0 rounded border border-border px-1 font-mono text-[10px] text-muted-foreground"
+                        title="Not text: shown base64-encoded"
+                      >
+                        base64
+                      </span>
+                    )}
+                    <div className="min-w-0 truncate break-all font-mono text-[11px] text-amber-400" title={values.keys[key]}>
+                      {values.keys[key]}
+                    </div>
                   </div>
                 )}
               </div>

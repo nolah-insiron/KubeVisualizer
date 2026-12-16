@@ -68,7 +68,8 @@ which takes the environment as a lookup function, so tests never touch the real 
 and the `Features:SecretReveal` flag (`SecretRevealTests`: the real endpoint mapping on
 a loopback Kestrel, without auth, with a Kubernetes client whose HTTP calls end in a
 recording `DelegatingHandler`, so it proves that reveal off means no Secret read; the
-fake response must set `RequestMessage` or the client throws).
+fake response must set `RequestMessage` or the client throws; it also covers binary
+values and API error mapping), and the health threshold parsing (`HealthSettingsTests`).
 Fixtures are `k8s.Models` objects
 built with the factories in `backend.Tests/K8s.cs` and loaded into a `ClusterSnapshot`
 via `K8s.Snapshot(...)`; when adding a resource kind or relation, extend those and add
@@ -199,11 +200,16 @@ across graph rebuilds. `Relation` on an edge is one of `owns`/`selects`/`routes`
    `deployment.kubernetes.io/revision`, not the newest one, because a rollback reuses an
    old ReplicaSet.
 5. `Graph/GraphCache.cs` holds the latest built graph so REST reads
-   (`Endpoints/ClusterEndpoints.cs`) never rebuild or touch the k8s API — except
+   (`Endpoints/ClusterEndpoints.cs`) never rebuild or touch the k8s API. The REST API
+   is deliberately small: `/api/cluster` (the whole graph; the frontend filters it
+   itself), `/api/features` and `/api/auth/*`. The exception is
    `GET /api/resources/secret/{ns}/{name}/reveal`, the **only** endpoint that reads
    live from the cluster and returns decoded Secret values, called solely by the
    UI's explicit per-key reveal button. It is mapped only when
-   `Features:SecretReveal` is `true` (off by default, see Feature flags below).
+   `Features:SecretReveal` is `true` (off by default, see Feature flags below). It
+   decodes strictly as UTF-8. A value that is not text comes back base64-encoded and
+   listed in `binaryKeys` (the UI labels it). Kubernetes API errors map to `404`/`403`,
+   or `502` with a log line, never an unhandled 500.
    Secret values never appear anywhere else (not in `SecretNodeData`, not in the
    graph payload).
 6. `Hubs/ClusterHub.cs` is a read-only push channel (`GraphSnapshot` on connect,
@@ -213,7 +219,9 @@ across graph rebuilds. `Relation` on an edge is one of `owns`/`selects`/`routes`
    via `--healthcheck`) and `/healthz/ready` (`Kubernetes/ClusterSyncStatus.cs`: first
    graph built and no informer failing for over `Health:WatchFailureThreshold`, default
    2 min). The informers report into `ClusterSyncStatus`; keep liveness independent of
-   the API server — a restart doesn't fix an unreachable cluster.
+   the API server — a restart doesn't fix an unreachable cluster. The threshold is read
+   once at startup (`HealthSettings`) and accepts only `hh:mm:ss`. An invalid value
+   stops startup: plain `TimeSpan` parsing would read `120` as 120 days.
 
 ### Auth (`backend/Auth/`, `frontend/src/auth/`)
 
