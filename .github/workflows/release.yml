@@ -19,8 +19,30 @@ env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/kubevisualizer
 
 jobs:
+  # A release tag must ship an overlay that deploys that same release: GitOps users
+  # point at ?ref=vX.Y.Z. Fails fast, before CI and before anything is published.
+  # Manual runs (no tag) skip the comparison.
+  overlay-tag:
+    name: Overlay tag matches release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compare newTag with the pushed tag
+        if: github.ref_type == 'tag'
+        env:
+          OVERLAY: k8s/overlays/homelab/kustomization.yaml
+        run: |
+          expected="${GITHUB_REF_NAME#v}"
+          actual="$(sed -n 's/^[[:space:]]*newTag:[[:space:]]*//p' "$OVERLAY" | tr -d "\"'\r[:space:]")"
+          if [ "$actual" != "$expected" ]; then
+            echo "::error file=$OVERLAY::newTag is '$actual', but the release tag is $GITHUB_REF_NAME. Bump newTag to $expected in a PR, merge it, then tag the merge commit (README: Releasing)."
+            exit 1
+          fi
+          echo "newTag $actual matches $GITHUB_REF_NAME"
+
   ci:
     name: CI
+    needs: overlay-tag
     uses: ./.github/workflows/ci.yml
 
   publish:

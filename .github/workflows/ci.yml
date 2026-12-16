@@ -62,11 +62,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
-      # Only checks that the Dockerfile still builds (amd64, not pushed).
+      # Only checks that the Dockerfile still builds, for both platforms the release
+      # publishes, so an arm64-only break fails here instead of after a tag is pushed.
+      # Not pushed. The build stages run on the runner's own platform (see Dockerfile),
+      # so arm64 needs no QEMU.
       - uses: docker/build-push-action@v7
         with:
           context: .
-          platforms: linux/amd64
+          platforms: linux/amd64,linux/arm64
           push: false
           cache-from: type=gha
           cache-to: type=gha,mode=max

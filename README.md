@@ -347,20 +347,38 @@ Both Flux's `Kustomization` and an Argo CD `Application` can sync that directory
 
 - **CI** (`.github/workflows/ci.yml`) runs on every pull request and on `main`:
   backend build and tests, frontend lint / type-check / build, a render of the Kustomize
-  manifests, and an image build. It never
+  manifests, and an image build for both `linux/amd64` and `linux/arm64`. It never
   publishes anything.
 - **Release** (`.github/workflows/release.yml`) builds the multi-arch image
-  (`linux/amd64` + `linux/arm64`) and pushes it to GHCR. It runs the CI checks first.
+  (`linux/amd64` + `linux/arm64`) and pushes it to GHCR. On a tag it first checks that
+  the homelab overlay pins that same version, then runs the CI checks.
 
-To cut a release, tag a commit on `main`:
+### Releasing
 
-```bash
-git tag v1.2.3 && git push origin v1.2.3
-docker pull ghcr.io/<owner>/kubevisualizer:1.2.3   # also :1.2, :latest, :sha-<short>
-```
+The homelab overlay pins the image tag (`newTag` in
+`k8s/overlays/homelab/kustomization.yaml`), and GitOps users point at `?ref=vX.Y.Z`. So
+the commit that gets tagged must already pin its own version:
+
+1. **Bump the overlay.** Open a PR that sets `newTag: X.Y.Z`, and merge it. Until step 3
+   has published the image, the overlay on `main` points at a tag that does not exist
+   yet, so don't sync a deployment from `main` in between.
+2. **Tag the merge commit** and push the tag:
+
+   ```bash
+   git switch main && git pull
+   git tag vX.Y.Z && git push origin vX.Y.Z
+   ```
+
+3. **Let the Release workflow run.** It fails before publishing anything if `newTag` is
+   not `X.Y.Z`. On success the image is
+   `ghcr.io/<owner>/kubevisualizer:X.Y.Z`, also tagged `:X.Y`, `:latest` and
+   `:sha-<short>`.
+4. **Publish release notes** for `vX.Y.Z` on GitHub, with upgrade steps if the
+   ClusterRole or the configuration changed.
 
 The Release workflow can also be started manually (Actions -> Release -> Run workflow)
-to publish an unreleased commit; that image is tagged `:sha-<short>` only.
+to publish an unreleased commit. That image is tagged `:sha-<short>` only, and the
+overlay is not checked.
 
 ### Required RBAC
 
