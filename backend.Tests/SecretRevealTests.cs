@@ -95,7 +95,6 @@ public sealed class SecretRevealTests
             builder.Logging.ClearProviders();
             builder.Services.AddSingleton<IKubernetes>(
                 new k8s.Kubernetes(new KubernetesClientConfiguration { Host = "http://kube.invalid" }, kube));
-            builder.Services.AddSingleton<ClusterSnapshot>();
             builder.Services.AddSingleton<GraphCache>();
 
             var app = builder.Build();

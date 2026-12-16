@@ -59,7 +59,12 @@ export const useGraphStore = create<GraphState>((set, get) => {
       }
     })
 
-    set({ nodes: positioned, edges, loaded: true })
+    // A selection whose resource is gone (deleted, or a pod replaced by a rollout) would
+    // leave the whole graph dimmed around a node that no longer exists.
+    const selected = get().selectedNodeId
+    const selectionGone = selected !== null && !kubeNodes.has(selected)
+
+    set({ nodes: positioned, edges, loaded: true, ...(selectionGone ? { selectedNodeId: null } : {}) })
   }
 
   /**

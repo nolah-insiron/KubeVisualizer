@@ -21,7 +21,8 @@ function GraphCanvas() {
   return (
     <div className="relative h-screen w-screen bg-background text-foreground">
       {error && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center text-sm text-destructive">
+        // Text only: clicks go through to the canvas and the toolbar (e.g. Refresh).
+        <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center text-sm text-destructive">
           Failed to load cluster: {error}
         </div>
       )}
@@ -39,6 +40,10 @@ function GraphCanvas() {
         onNodeDragStop={(_, node) => onNodeDragStop(node.id)}
         onNodeClick={(_, node) => setSelectedNodeId(node.id)}
         onPaneClick={() => setSelectedNodeId(null)}
+        // The graph mirrors the cluster: nothing in it can be deleted from the UI (React
+        // Flow's default would remove the selected node, and a namespace's whole content,
+        // on Backspace).
+        deleteKeyCode={null}
         fitView
         forceColorMode="dark"
         minZoom={0.05}
