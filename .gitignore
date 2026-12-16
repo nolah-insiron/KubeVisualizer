@@ -1,6 +1,8 @@
 # .NET
 backend/bin/
 backend/obj/
+backend.Tests/bin/
+backend.Tests/obj/
 
 # Node
 frontend/node_modules/

@@ -40,6 +40,9 @@ public record KubeEdge(string Source, string Target, string Relation, object? Da
 - `backend/` - ASP.NET Core (net11.0), minimal APIs + SignalR. See `Kubernetes/` (cluster
   access + watch loops), `Graph/` (translation to the graph model), `Hubs/` (live push),
   `Models/NodeData/` (the typed shape each resource kind's `Data` carries).
+- `backend.Tests/` - xUnit tests for the graph logic in `backend/Graph/` (relationship
+  resolution, graph building, diffing). They run on hand-built `k8s.Models` objects, so
+  no cluster is needed.
 - `frontend/` - React + TypeScript + Vite + React Flow + Tailwind + shadcn/ui. See
   `src/nodes/` (custom node components), `src/panels/` (details panel), `src/graph/`
   (state, layout, filters, live-update wiring).
@@ -197,6 +200,16 @@ npm install
 npm run dev                # http://localhost:5173, proxies /api and /hubs to :5080
 ```
 
+### Running the tests
+
+```bash
+dotnet test --project backend.Tests     # from the repo root; no cluster needed
+```
+
+The tests run on Microsoft.Testing.Platform (switched on in `global.json`), so filters
+use xUnit's own options, e.g. `--filter-class KubeVisualizer.Api.Tests.GraphDiffTests`
+or `--filter-method "*Helm_release*"`.
+
 ## Running inside Kubernetes
 
 Build and load the image, then apply the manifests:
@@ -278,7 +291,7 @@ Both Flux's `Kustomization` and an Argo CD `Application` can sync that directory
 ### CI and prebuilt images
 
 - **CI** (`.github/workflows/ci.yml`) runs on every pull request and on `main`:
-  backend build, frontend lint / type-check / build, a render of the Kustomize
+  backend build and tests, frontend lint / type-check / build, a render of the Kustomize
   manifests, and an image build. It never
   publishes anything.
 - **Release** (`.github/workflows/release.yml`) builds the multi-arch image

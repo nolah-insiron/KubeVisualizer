@@ -25,6 +25,11 @@ npm install && npm run dev   # any shell, equivalent
 cd backend && dotnet run                 # http://localhost:5080
 cd backend && dotnet build
 
+# Backend tests (xUnit v3; needs no cluster)
+dotnet test --project backend.Tests
+dotnet test --project backend.Tests --filter-class KubeVisualizer.Api.Tests.GraphDiffTests
+dotnet test --project backend.Tests --filter-method "*Helm_release*"
+
 # Frontend only
 cd frontend && npm run dev               # http://localhost:5173, proxies /api and /hubs to :5080
 cd frontend && npm run lint              # eslint .
@@ -38,16 +43,29 @@ npm run build
 docker build -t kube-visualizer:latest .
 ```
 
-CI (`.github/workflows/ci.yml`) runs on every PR and on `main`: backend build, frontend
+CI (`.github/workflows/ci.yml`) runs on every PR and on `main`: backend build + tests, frontend
 lint + type-check + build, a `kubectl kustomize` render of `k8s/`, and a Docker image build. It never publishes. Images are
 pushed to `ghcr.io/<owner>/kubevisualizer` only by `.github/workflows/release.yml`
 (on `v*.*.*` tags or a manual run), which calls the CI workflow first and then builds
 a multi-arch (amd64 + arm64) image. The Dockerfile build stages run on `$BUILDPLATFORM`
 and cross-target `$TARGETARCH` - keep it that way so the arm64 image never needs QEMU.
 
-There is no test suite in this repo (no xUnit/Jest/Vitest configured) — verification
-is done by running the app against a real cluster (see README's fixture at
-`fixtures/sample-app.yaml`) rather than automated tests.
+**Tests** (`backend.Tests/`, xUnit v3): cover the pure graph logic only —
+`RelationshipResolver`, `GraphBuilder`, `GraphDiff`. Fixtures are `k8s.Models` objects
+built with the factories in `backend.Tests/K8s.cs` and loaded into a `ClusterSnapshot`
+via `K8s.Snapshot(...)`; when adding a resource kind or relation, extend those and add
+the cases next to the existing ones. The suite runs on Microsoft.Testing.Platform
+(`test.runner` in `global.json` — without it `dotnet test` refuses xunit.v3 4.x on
+this SDK), so filters are xUnit's `--filter-class`/`--filter-method`, not VSTest's
+`--filter`, and there are no VSTest packages (`Microsoft.NET.Test.Sdk`,
+`xunit.runner.visualstudio`) to add. A watch event replaces
+the whole object in the snapshot, so tests that simulate a change should swap
+objects/collections rather than mutate them in place: node data shares label and
+annotation dictionaries with the k8s model.
+
+Everything else (the informers, auth, the frontend — no Jest/Vitest configured) is
+still verified by running the app against a real cluster (see README's fixture at
+`fixtures/sample-app.yaml`).
 
 **Manifests** (`k8s/`): Kustomize. `base/` deploys into the `kube-visualizer`
 namespace with the locally built `kube-visualizer:latest` image (`kubectl apply -k k8s/`)
