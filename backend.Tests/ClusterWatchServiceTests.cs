@@ -101,6 +101,63 @@ public class ClusterWatchServiceTests
         Assert.DoesNotContain(_logger.Entries, e => e.Level == LogLevel.Error);
     }
 
+    // ---- Initial graph ----
+
+    /// <summary>
+    /// #51: a browser that connected while the backend was still starting got the empty
+    /// graph, and the initial one was never sent - the first tick diffs against it, so
+    /// only later changes ever reached that browser.
+    /// </summary>
+    [Fact]
+    public async Task Initial_graph_is_sent_to_connected_clients_as_a_snapshot()
+    {
+        await _service.PublishInitialGraphAsync(TestContext.Current.CancellationToken);
+
+        Assert.True(_syncStatus.InitialGraphBuilt);
+        var sent = Assert.Single(_hub.Sent);
+        Assert.Equal("GraphSnapshot", sent.Method);
+        var graph = Assert.IsType<KubeGraph>(Assert.Single(sent.Args));
+        Assert.Same(_cache.Current, graph);
+        Assert.Equal(["pod/shop/web-1"], graph.Nodes.Select(n => n.Id));
+    }
+
+    /// <summary>The snapshot is the only way the initial graph reaches a client: the first tick has nothing to add.</summary>
+    [Fact]
+    public async Task First_tick_after_the_initial_graph_broadcasts_nothing()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await _service.PublishInitialGraphAsync(ct);
+        _hub.Sent.Clear();
+
+        await _service.RebuildAndBroadcastAsync(ct);
+
+        Assert.Empty(_hub.Sent);
+    }
+
+    /// <summary>Clients can still recover by reconnecting, so a failed send must not stop the service.</summary>
+    [Fact]
+    public async Task Failed_initial_broadcast_is_logged_and_the_graph_is_still_cached()
+    {
+        _hub.FailWith = new IOException("transport down");
+
+        await _service.PublishInitialGraphAsync(TestContext.Current.CancellationToken); // must not throw
+
+        Assert.True(_syncStatus.InitialGraphBuilt);
+        Assert.Equal(["pod/shop/web-1"], _cache.Current.Nodes.Select(n => n.Id));
+        var warning = Assert.Single(_logger.Entries, e => e.Level == LogLevel.Warning);
+        Assert.IsType<IOException>(warning.Exception);
+    }
+
+    [Fact]
+    public async Task Cancellation_on_shutdown_still_ends_the_initial_broadcast()
+    {
+        using var shutdown = new CancellationTokenSource();
+        await shutdown.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _service.PublishInitialGraphAsync(shutdown.Token));
+        Assert.DoesNotContain(_logger.Entries, e => e.Level == LogLevel.Warning);
+    }
+
     // ---- Optional kinds (CRDs) ----
 
     /// <summary>
@@ -242,9 +299,13 @@ public class ClusterWatchServiceTests
         public IClientProxy User(string userId) => throw new NotSupportedException();
         public IClientProxy Users(IReadOnlyList<string> userIds) => throw new NotSupportedException();
 
+        /// <summary>When set, every send throws it (a failing transport).</summary>
+        public Exception? FailWith { get; set; }
+
         public Task SendCoreAsync(string method, object?[] args, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (FailWith is not null) throw FailWith;
             Sent.Add((method, args));
             return Task.CompletedTask;
         }
