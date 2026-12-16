@@ -7,7 +7,8 @@ relationships between them - as a [React Flow](https://reactflow.dev) graph that
 updates live as the cluster changes.
 
 Built as an internal learning/showcase tool: simple and fast over
-enterprise-grade. No auth, no database - the cluster itself is the source of truth.
+enterprise-grade. One admin token for login, no database - the cluster itself is the
+source of truth.
 
 ![Graph overview](docs/screenshots/graph-overview.png)
 ![Pod details panel](docs/screenshots/pod-details.png)
@@ -64,7 +65,58 @@ kubectl get pods          # sanity check: your current kubectl context works
 npm install && npm run dev  # or ./start.ps1 on Windows
 ```
 
-Your browser opens at `http://localhost:5173`. Details below.
+Your browser opens at `http://localhost:5173` and asks for the admin token - set one
+first, see [Authentication](#authentication). Details below.
+
+## Authentication
+
+The app has a single user: the admin, who signs in with one static token. The app
+never generates or stores the token - it only reads it from configuration (key
+`Auth:Token`, environment variable `Auth__Token`) and compares against it.
+
+**1. Generate a token** (at least 20 characters) and keep it in your password manager:
+
+```powershell
+[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))   # PowerShell
+```
+
+```bash
+openssl rand -base64 32        # or: head -c 32 /dev/urandom | base64
+```
+
+Your password manager's built-in generator works just as well.
+
+**2. Give it to the backend:**
+
+- **Local development** - user secrets (kept outside the repo), from `backend/`:
+
+  ```bash
+  dotnet user-secrets set Auth:Token '<token>'
+  ```
+
+  or set `$env:Auth__Token = '<token>'` before `./start.ps1`.
+- **In a cluster** - a Secret that the Deployment maps to `Auth__Token`:
+
+  ```bash
+  kubectl -n kube-visualizer create secret generic kube-visualizer-auth \
+    --from-literal=token='<token>'
+  kubectl -n kube-visualizer rollout restart deploy/kube-visualizer
+  ```
+
+**No token, no access.** If the token is missing or shorter than 20 characters the app
+still starts and logs a warning, but nobody can sign in, every protected endpoint
+answers `401`, and the login page explains what to set.
+
+How it behaves:
+
+- Signing in sets an `HttpOnly`, `SameSite=Strict` session cookie (`Secure` over
+  HTTPS), valid for 7 days and renewed while you use the app. "Sign out" in the
+  toolbar ends it.
+- Everything needs a session - the REST API, the live-update hub and the Secret reveal
+  endpoint - except `/api/auth/*`, `/api/health` and the static frontend files.
+- Login attempts are limited to 10 per minute per client address.
+- To rotate the token, change the Secret / setting and restart: all existing sessions
+  become invalid, because the cookie encryption key is derived from the token.
 
 ## Running locally
 
@@ -162,7 +214,8 @@ kubectl apply -k k8s/
 kubectl -n kube-visualizer port-forward svc/kube-visualizer 8080:80
 ```
 
-Then open `http://localhost:8080`. The container serves the built frontend and the
+Then open `http://localhost:8080` and sign in - create the `kube-visualizer-auth`
+Secret first, see [Authentication](#authentication). The container serves the built frontend and the
 API from one process - there's nothing else to deploy. Everything lives in its own
 `kube-visualizer` namespace (`kubectl delete -k k8s/` removes it again).
 
@@ -188,14 +241,11 @@ GHCR package public or add an `imagePullSecrets` patch.
 
 3. Open `https://<your-host>`.
 
-The overlay also wires the `Auth__Token` environment variable from an optional
-`kube-visualizer-auth` Secret, ready for the token login tracked in issue #1 (until
-that lands the app ignores it - see the security note below):
-
-```bash
-kubectl -n kube-visualizer create secret generic kube-visualizer-auth \
-  --from-literal=token="$(openssl rand -base64 32)"
-```
+Create the admin token Secret as described in [Authentication](#authentication) -
+without it the app is reachable but nobody can sign in. The overlay also sets
+`ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`, so the app trusts the ingress controller's
+`X-Forwarded-*` headers: the session cookie is marked `Secure` and the login rate limit
+counts per real client address.
 
 **From a GitOps repo (Flux / Argo CD)** you don't need to fork or copy the manifests.
 Point a `kustomization.yaml` in your own repo at the overlay and patch what differs:
@@ -266,21 +316,20 @@ escalation, all Linux capabilities dropped and the `RuntimeDefault` seccomp prof
 names but not values" - that distinction exists only in this app's code. The graph
 API never includes Secret values, and the only endpoint that decodes them
 (`GET /api/resources/secret/{ns}/{name}/reveal`) is called solely by the UI's
-explicit per-key "Reveal" button. But since this app has **no authentication**,
-anyone who can reach it over the network can reveal any Secret the ServiceAccount
-can read - i.e. every Secret in the cluster. That's an acceptable tradeoff for an
-internal tool on a trusted network; it is not something you should expose publicly
-or to an untrusted network without adding an auth layer in front of it. This applies
-to the homelab overlay's Ingress too: only use a host that is reachable from your
-internal network.
+explicit per-key "Reveal" button. Whoever holds the admin token can therefore reveal
+any Secret the ServiceAccount can read - i.e. every Secret in the cluster - so treat
+the token like cluster-admin credentials. The login is a deliberately small extra
+layer (one static token, no accounts, no MFA), not a reason to expose the app
+publicly: keep it on your internal network, and that goes for the homelab overlay's
+Ingress host too.
 
 ## Using it
 
 - **Toolbar**: namespace filter, resource-type filter (checkboxes - Deployments,
   Pods, Services, Ingresses, ConfigMaps, Secrets are shown by default; ReplicaSets
   and Nodes are hidden by default to reduce clutter, matching Kubernetes' own
-  ownership-chain redundancy), search (`⌘K`), fit-view, refresh, and a live
-  connection indicator.
+  ownership-chain redundancy), search (`⌘K`), fit-view, refresh, a live
+  connection indicator, and sign out.
 - **Click any node** to open its details panel on the right. Secrets always show
   keys only; click the eye icon next to a key to fetch and reveal that value.
 - **Drag nodes** to rearrange them within a session (not persisted - reload resets
@@ -294,7 +343,7 @@ internal network.
 - Designed for small/medium clusters (the backend lists + watches 9 resource kinds
   cluster-wide from a single instance, and rebuilds the whole graph on every
   debounced change) - not validated against clusters with thousands of nodes.
-- No auth, no persistence, no multi-cluster support. One backend instance talks to
+- A single admin token instead of user accounts, no persistence, no multi-cluster support. One backend instance talks to
   one cluster via one kubeconfig context or ServiceAccount.
 - Volumes are shown for `EmptyDir`/`HostPath`/`PersistentVolumeClaim` sources;
   ConfigMap/Secret-backed volumes are represented via the existing "references" edge

@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import ReactFlow, { Background, Controls, MiniMap, ReactFlowProvider } from 'reactflow'
 import 'reactflow/dist/style.css'
 import { useGraphStore } from '@/graph/graphStore'
@@ -7,6 +8,8 @@ import { nodeTypes } from '@/nodes'
 import { RESOURCE_META } from '@/nodes/resourceMeta'
 import { DetailsPanel } from '@/panels/DetailsPanel'
 import { Toolbar } from '@/components/Toolbar'
+import { useAuthStore } from '@/auth/authStore'
+import { LoginPage } from '@/auth/LoginPage'
 
 function GraphCanvas() {
   const { loaded, error, refresh } = useClusterGraph()
@@ -58,6 +61,16 @@ function GraphCanvas() {
 }
 
 export default function App() {
+  const status = useAuthStore((s) => s.status)
+  const refreshAuth = useAuthStore((s) => s.refresh)
+
+  useEffect(() => {
+    void refreshAuth()
+  }, [refreshAuth])
+
+  // The graph (and its REST/SignalR traffic) only exists while there is a session.
+  if (status !== 'authenticated') return <LoginPage />
+
   return (
     <ReactFlowProvider>
       <GraphCanvas />

@@ -24,6 +24,7 @@ interface GraphState {
   setSelectedNodeId: (id: string | null) => void
 
   loadGraph: (graph: KubeGraph) => void
+  reset: () => void
   upsertNodes: (nodes: KubeNode[]) => void
   removeNodes: (ids: string[]) => void
   upsertEdges: (edges: KubeEdge[]) => void
@@ -82,6 +83,17 @@ export const useGraphStore = create<GraphState>((set, get) => {
       })
       rebuildFlow()
     },
+
+    reset: () =>
+      set({
+        kubeNodes: new Map(),
+        kubeEdges: new Map(),
+        nodes: [],
+        edges: [],
+        selectedNodeId: null,
+        hasManualPosition: new Set(),
+        loaded: false,
+      }),
 
     upsertNodes: (upserted) => {
       const next = new Map(get().kubeNodes)

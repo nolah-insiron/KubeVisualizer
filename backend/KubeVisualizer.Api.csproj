@@ -4,6 +4,8 @@
     <TargetFramework>net11.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Local dev: `dotnet user-secrets set Auth:Token <token>` (loaded in Development only). -->
+    <UserSecretsId>kube-visualizer-dev</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>

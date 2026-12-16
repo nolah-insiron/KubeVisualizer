@@ -1,0 +1,18 @@
+# Behind the Ingress the app only ever sees plain HTTP from the ingress controller.
+# Trusting its X-Forwarded-Proto / X-Forwarded-For headers lets the app mark the
+# session cookie `Secure` and rate-limit logins per real client address.
+# Only set this where every request comes through a proxy you control: the headers
+# are trusted from any sender.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kube-visualizer
+  namespace: kube-visualizer
+spec:
+  template:
+    spec:
+      containers:
+        - name: kube-visualizer
+          env:
+            - name: ASPNETCORE_FORWARDEDHEADERS_ENABLED
+              value: "true"

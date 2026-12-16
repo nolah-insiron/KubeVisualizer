@@ -18,4 +18,4 @@ images:
     # Bump it to roll out a new version; don't use :latest in GitOps.
     newTag: 0.1.0
 patches:
-  - path: deployment-auth.yaml
+  - path: deployment-proxy.yaml

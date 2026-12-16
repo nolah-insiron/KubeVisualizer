@@ -1,4 +1,5 @@
 using k8s;
+using KubeVisualizer.Api.Auth;
 using KubeVisualizer.Api.Endpoints;
 using KubeVisualizer.Api.Graph;
 using KubeVisualizer.Api.Hubs;
@@ -30,6 +31,7 @@ builder.Services.AddSingleton<ClusterSnapshot>();
 builder.Services.AddSingleton<GraphCache>();
 builder.Services.AddHostedService<ClusterWatchService>();
 builder.Services.AddSignalR();
+builder.Services.AddAdminAuth();
 
 builder.Services.AddCors(options =>
 {
@@ -52,6 +54,21 @@ else
     app.UseStaticFiles();
 }
 
+// Everything mapped below requires the admin session unless it says AllowAnonymous().
+// (The static frontend assets above are served before this and stay public.)
+app.UseAuthentication();
+app.UseRateLimiter();
+app.UseAuthorization();
+
+if (!app.Services.GetRequiredService<AdminToken>().IsConfigured)
+{
+    app.Logger.LogWarning(
+        "No admin token configured: set Auth:Token (env var Auth__Token) to a value of at least {MinLength} characters. " +
+        "Until then nobody can log in and every protected endpoint returns 401.",
+        AdminToken.MinLength);
+}
+
+app.MapAuthEndpoints();
 app.MapClusterEndpoints();
 app.MapHub<ClusterHub>("/hubs/cluster");
 
@@ -73,7 +90,7 @@ else
     // would answer them with index.html and a 200.
     app.MapFallback("/api/{**path}", () => Results.NotFound());
     app.MapFallback("/hubs/{**path}", () => Results.NotFound());
-    app.MapFallbackToFile("index.html");
+    app.MapFallbackToFile("index.html").AllowAnonymous();
 }
 
 app.Run();

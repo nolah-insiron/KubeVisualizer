@@ -7,8 +7,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 KubeVisualizer connects to a live Kubernetes cluster and renders its resources and
 their relationships as an interactive React Flow graph, with live updates as the
 cluster changes. It's an internal learning/showcase tool: **simple and fast over
-enterprise-grade**. No auth, no database, no persistence — the cluster itself is the
-source of truth. Don't introduce patterns (repositories, CQRS, DI-heavy abstractions,
+enterprise-grade**. One static admin token for login, no database, no persistence —
+the cluster itself is the source of truth. Don't introduce patterns (repositories, CQRS, DI-heavy abstractions,
 Redux, etc.) that this deliberately avoided.
 
 ## Commands
@@ -50,10 +50,15 @@ is done by running the app against a real cluster (see README's fixture at
 `fixtures/sample-app.yaml`) rather than automated tests.
 
 **Manifests** (`k8s/`): Kustomize. `base/` deploys into the `kube-visualizer`
-namespace with the locally built `kube-visualizer:latest` image (`kubectl apply -k k8s/`);
-`overlays/homelab/` swaps in a pinned GHCR tag and adds an Ingress + the `Auth__Token`
-env from the optional `kube-visualizer-auth` Secret. Check changes with
+namespace with the locally built `kube-visualizer:latest` image (`kubectl apply -k k8s/`)
+and reads `Auth__Token` from the optional `kube-visualizer-auth` Secret;
+`overlays/homelab/` swaps in a pinned GHCR tag, adds an Ingress and enables forwarded
+headers. Check changes with
 `kubectl kustomize k8s/overlays/homelab`.
+
+**Admin token**: without `Auth:Token` (min. 20 chars) nobody can log in. For local
+dev run `dotnet user-secrets set Auth:Token '<token>'` in `backend/` once, or set
+`$env:Auth__Token`.
 
 **Kubeconfig**: the backend needs a working `kubectl` context locally (uses
 `~/.kube/config` / `$KUBECONFIG`, whatever `kubectl config current-context` points
@@ -115,6 +120,24 @@ across graph rebuilds. `Relation` on an edge is one of `owns`/`selects`/`routes`
 6. `Hubs/ClusterHub.cs` is a read-only push channel (`GraphSnapshot` on connect,
    then `NodesUpserted`/`NodesRemoved`/`EdgesUpserted`/`EdgesRemoved`) — no
    client-to-server hub methods exist.
+
+### Auth (`backend/Auth/`, `frontend/src/auth/`)
+
+Single admin, one static token from configuration (`Auth:Token`); the app never
+generates or stores it. `AuthSetup.cs` registers built-in cookie auth plus a
+**fallback authorization policy**, so every endpoint (REST, the hub, debug) needs a
+session unless it calls `.AllowAnonymous()` — only `/api/auth/*`, `/api/health` and
+the SPA fallback do. Static files are served before the auth middleware. No token
+configured = fail closed (401 everywhere, login impossible, warning at startup).
+The cookie is encrypted with a key derived from the token (`AdminToken.CookieKey`,
+`FixedKeyDataProtector`) instead of the Data Protection key ring: sessions survive
+restarts without storage (read-only root filesystem), and rotating the token
+invalidates them. No extra NuGet/npm packages — keep it that way.
+
+On the frontend `auth/authStore.ts` holds the session status from
+`GET /api/auth/status`; `App.tsx` renders `auth/LoginPage.tsx` instead of the graph
+unless it is `authenticated`. A `401` from REST or a dropped hub connection triggers
+a status re-check, and leaving the authenticated state resets the graph store.
 
 ### Frontend pipeline (`frontend/src/`)
 
