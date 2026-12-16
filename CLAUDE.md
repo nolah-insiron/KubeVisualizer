@@ -127,13 +127,18 @@ across graph rebuilds. `Relation` on an edge is one of `owns`/`selects`/`routes`
 6. `Hubs/ClusterHub.cs` is a read-only push channel (`GraphSnapshot` on connect,
    then `NodesUpserted`/`NodesRemoved`/`EdgesUpserted`/`EdgesRemoved`) — no
    client-to-server hub methods exist.
+7. Health: `/healthz/live` (process answers — liveness probe and Docker `HEALTHCHECK`
+   via `--healthcheck`) and `/healthz/ready` (`Kubernetes/ClusterSyncStatus.cs`: first
+   graph built and no informer failing for over `Health:WatchFailureThreshold`, default
+   2 min). The informers report into `ClusterSyncStatus`; keep liveness independent of
+   the API server — a restart doesn't fix an unreachable cluster.
 
 ### Auth (`backend/Auth/`, `frontend/src/auth/`)
 
 Single admin, one static token from configuration (`Auth:Token`); the app never
 generates or stores it. `AuthSetup.cs` registers built-in cookie auth plus a
 **fallback authorization policy**, so every endpoint (REST, the hub, debug) needs a
-session unless it calls `.AllowAnonymous()` — only `/api/auth/*`, `/api/health` and
+session unless it calls `.AllowAnonymous()` — only `/api/auth/*`, `/healthz/*` and
 the SPA fallback do. Static files are served before the auth middleware. No token
 configured = fail closed (401 everywhere, login impossible, warning at startup).
 The cookie is encrypted with a key derived from the token (`AdminToken.CookieKey`,

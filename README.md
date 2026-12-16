@@ -113,7 +113,7 @@ How it behaves:
   HTTPS), valid for 7 days and renewed while you use the app. "Sign out" in the
   toolbar ends it.
 - Everything needs a session - the REST API, the live-update hub and the Secret reveal
-  endpoint - except `/api/auth/*`, `/api/health` and the static frontend files.
+  endpoint - except `/api/auth/*`, the `/healthz/*` probes and the static frontend files.
 - Login attempts are limited to 10 per minute per client address.
 - To rotate the token, change the Secret / setting and restart: all existing sessions
   become invalid, because the cookie encryption key is derived from the token.
@@ -311,6 +311,19 @@ namespaced) because the tool's purpose is visualizing the whole cluster.
 The Deployment runs hardened: non-root (UID 1654, the `app` user of the .NET images),
 read-only root filesystem (only an `emptyDir` on `/tmp` is writable), no privilege
 escalation, all Linux capabilities dropped and the `RuntimeDefault` seccomp profile.
+
+### Health probes
+
+- `/healthz/live` - the process answers. Used by the liveness probe and the Docker
+  `HEALTHCHECK`. It stays healthy while the Kubernetes API is unreachable, because
+  restarting the pod would not fix that.
+- `/healthz/ready` - the initial cluster state is loaded and no resource kind's watch
+  has been failing for longer than `Health:WatchFailureThreshold` (default 2 minutes,
+  env var `Health__WatchFailureThreshold`, e.g. `00:05:00`). Used by the readiness
+  probe, so the Service only sends traffic to a pod whose graph is loaded and current.
+  Short API blips don't flip it: the watches relist on their own.
+
+Both are unauthenticated and answer `200 Healthy` or `503 Unhealthy`.
 
 **Security note on Secrets**: Kubernetes RBAC can't restrict a role to "read key
 names but not values" - that distinction exists only in this app's code. The graph

@@ -4,6 +4,7 @@ using KubeVisualizer.Api.Endpoints;
 using KubeVisualizer.Api.Graph;
 using KubeVisualizer.Api.Hubs;
 using KubeVisualizer.Api.Kubernetes;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 // `--healthcheck`: probe the already running instance and exit 0/1. Used by the
 // Dockerfile HEALTHCHECK, because the aspnet runtime image ships neither curl nor wget.
@@ -14,7 +15,7 @@ if (args.Contains("--healthcheck"))
     try
     {
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
-        using var response = await http.GetAsync($"{baseUrl}/api/health");
+        using var response = await http.GetAsync($"{baseUrl}/healthz/live");
         return response.IsSuccessStatusCode ? 0 : 1;
     }
     catch
@@ -29,6 +30,8 @@ builder.Services.AddSingleton<IKubernetes>(sp =>
     KubeClientFactory.Create(sp.GetRequiredService<ILogger<Program>>()));
 builder.Services.AddSingleton<ClusterSnapshot>();
 builder.Services.AddSingleton<GraphCache>();
+builder.Services.AddSingleton<ClusterSyncStatus>();
+builder.Services.AddHealthChecks().AddCheck<ClusterSyncHealthCheck>("cluster-sync", tags: ["ready"]);
 builder.Services.AddHostedService<ClusterWatchService>();
 builder.Services.AddSignalR();
 builder.Services.AddAdminAuth();
@@ -70,6 +73,11 @@ if (!app.Services.GetRequiredService<AdminToken>().IsConfigured)
 
 app.MapAuthEndpoints();
 app.MapClusterEndpoints();
+
+// Probes, unauthenticated. live = the process answers (restarting the pod would not fix
+// an unreachable API server); ready = the graph is loaded and its watches are working.
+app.MapHealthChecks("/healthz/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
+app.MapHealthChecks("/healthz/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") }).AllowAnonymous();
 app.MapHub<ClusterHub>("/hubs/cluster");
 
 if (app.Environment.IsDevelopment())
