@@ -46,6 +46,15 @@ jobs:
       - run: npx tsc --noEmit -p tsconfig.app.json
       - run: npm run build
 
+  manifests:
+    name: Manifests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Only checks that the Kustomize trees still render (kubectl is preinstalled).
+      - run: kubectl kustomize k8s > /dev/null
+      - run: kubectl kustomize k8s/overlays/homelab > /dev/null
+
   image:
     name: Image build
     runs-on: ubuntu-latest

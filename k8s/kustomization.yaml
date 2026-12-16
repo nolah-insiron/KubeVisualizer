@@ -1,8 +1,6 @@
+# `kubectl apply -k k8s/` = the base with the locally built image (kind / minikube /
+# Docker Desktop). For a real cluster use an overlay: `kubectl apply -k k8s/overlays/homelab`.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
-  - serviceaccount.yaml
-  - clusterrole.yaml
-  - clusterrolebinding.yaml
-  - deployment.yaml
-  - service.yaml
+  - base
