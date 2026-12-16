@@ -1,0 +1,180 @@
+using k8s;
+using k8s.Models;
+using KubeVisualizer.Api.Graph;
+
+namespace KubeVisualizer.Api.Tests;
+
+/// <summary>
+/// Terse factories for the k8s client models the graph code reads. Every object gets a
+/// deterministic UID derived from kind/namespace/name, and namespaced kinds default to
+/// the <see cref="Ns"/> namespace, so a test only spells out what it is about.
+/// </summary>
+internal static class K8s
+{
+    public const string Ns = "shop";
+
+    public static string Uid(string kind, string? ns, string name) => $"uid:{kind}/{ns}/{name}";
+
+    public static V1OwnerReference OwnerRef(string kind, V1ObjectMeta owner) => new()
+    {
+        ApiVersion = "apps/v1",
+        Kind = kind,
+        Name = owner.Name,
+        Uid = owner.Uid,
+        Controller = true,
+    };
+
+    public static V1Namespace Namespace(string name) => new()
+    {
+        Metadata = Meta("Namespace", name, null),
+        Status = new V1NamespaceStatus { Phase = "Active" },
+    };
+
+    public static V1Node Node(string name, bool ready = true, Dictionary<string, string>? labels = null) => new()
+    {
+        Metadata = Meta("Node", name, null, labels),
+        Status = new V1NodeStatus
+        {
+            Conditions = [new V1NodeCondition { Type = "Ready", Status = ready ? "True" : "False" }],
+            Addresses = [new V1NodeAddress { Type = "InternalIP", Address = "10.0.0.10" }],
+            NodeInfo = new V1NodeSystemInfo { KubeletVersion = "v1.35.0", OsImage = "Ubuntu 26.04" },
+        },
+    };
+
+    public static V1Deployment Deployment(string name, string ns = Ns, int replicas = 1) => new()
+    {
+        Metadata = Meta("Deployment", name, ns),
+        Spec = new V1DeploymentSpec
+        {
+            Replicas = replicas,
+            Selector = new V1LabelSelector { MatchLabels = new Dictionary<string, string> { ["app"] = name } },
+            Template = new V1PodTemplateSpec { Spec = new V1PodSpec { Containers = [Container()] } },
+        },
+    };
+
+    public static V1ReplicaSet ReplicaSet(string name, string ns = Ns, V1Deployment? owner = null, DateTime? created = null)
+    {
+        var meta = Meta("ReplicaSet", name, ns);
+        meta.CreationTimestamp = created;
+        if (owner is not null) meta.OwnerReferences = [OwnerRef("Deployment", owner.Metadata)];
+        return new V1ReplicaSet { Metadata = meta, Spec = new V1ReplicaSetSpec { Replicas = 1 } };
+    }
+
+    public static V1Pod Pod(
+        string name,
+        string ns = Ns,
+        Dictionary<string, string>? labels = null,
+        V1ReplicaSet? owner = null,
+        string? nodeName = null,
+        V1PodSpec? spec = null)
+    {
+        var meta = Meta("Pod", name, ns, labels);
+        if (owner is not null) meta.OwnerReferences = [OwnerRef("ReplicaSet", owner.Metadata)];
+        spec ??= new V1PodSpec { Containers = [Container()] };
+        spec.NodeName ??= nodeName;
+        return new V1Pod { Metadata = meta, Spec = spec, Status = new V1PodStatus { Phase = "Running" } };
+    }
+
+    public static V1Container Container(string name = "app", string image = "nginx:1.29", params V1ContainerPort[] ports) => new()
+    {
+        Name = name,
+        Image = image,
+        Ports = ports.Length == 0 ? null : ports,
+    };
+
+    public static V1ContainerPort Port(int containerPort, string? name = null) => new()
+    {
+        ContainerPort = containerPort,
+        Name = name,
+    };
+
+    public static V1Service Service(string name, string ns = Ns, Dictionary<string, string>? selector = null, params V1ServicePort[] ports) => new()
+    {
+        Metadata = Meta("Service", name, ns),
+        Spec = new V1ServiceSpec { Selector = selector, Ports = ports.Length == 0 ? null : ports },
+    };
+
+    /// <summary>An Ingress with one rule whose paths route to <paramref name="backendServices"/>, in order.</summary>
+    public static V1Ingress Ingress(string name, string ns = Ns, string? defaultBackend = null, params string[] backendServices) => new()
+    {
+        Metadata = Meta("Ingress", name, ns),
+        Spec = new V1IngressSpec
+        {
+            DefaultBackend = defaultBackend is null ? null : Backend(defaultBackend),
+            Rules = backendServices.Length == 0
+                ? null
+                :
+                [
+                    new V1IngressRule
+                    {
+                        Host = $"{name}.example.test",
+                        Http = new V1HTTPIngressRuleValue
+                        {
+                            Paths = backendServices
+                                .Select(service => new V1HTTPIngressPath { Path = $"/{service}", PathType = "Prefix", Backend = Backend(service) })
+                                .ToList(),
+                        },
+                    },
+                ],
+        },
+    };
+
+    public static V1ConfigMap ConfigMap(string name, string ns = Ns, params string[] keys) => new()
+    {
+        Metadata = Meta("ConfigMap", name, ns),
+        Data = keys.ToDictionary(key => key, key => $"{key}-value"),
+    };
+
+    public static V1Secret Secret(string name, string ns = Ns, string? type = "Opaque", Dictionary<string, byte[]>? data = null) => new()
+    {
+        Metadata = Meta("Secret", name, ns),
+        Type = type,
+        Data = data,
+    };
+
+    public static V1PersistentVolumeClaim Pvc(string name, string ns = Ns) => new()
+    {
+        Metadata = Meta("PersistentVolumeClaim", name, ns),
+        Spec = new V1PersistentVolumeClaimSpec { AccessModes = ["ReadWriteOnce"] },
+        Status = new V1PersistentVolumeClaimStatus { Phase = "Bound" },
+    };
+
+    /// <summary>Fills a <see cref="ClusterSnapshot"/> the way the informers do: one dictionary per kind, keyed by UID.</summary>
+    public static ClusterSnapshot Snapshot(params IKubernetesObject<V1ObjectMeta>[] objects)
+    {
+        var snapshot = new ClusterSnapshot();
+        foreach (var obj in objects)
+        {
+            var uid = obj.Metadata.Uid;
+            var added = obj switch
+            {
+                V1Namespace x => snapshot.Namespaces.TryAdd(uid, x),
+                V1Node x => snapshot.Nodes.TryAdd(uid, x),
+                V1Deployment x => snapshot.Deployments.TryAdd(uid, x),
+                V1ReplicaSet x => snapshot.ReplicaSets.TryAdd(uid, x),
+                V1Pod x => snapshot.Pods.TryAdd(uid, x),
+                V1Service x => snapshot.Services.TryAdd(uid, x),
+                V1Ingress x => snapshot.Ingresses.TryAdd(uid, x),
+                V1ConfigMap x => snapshot.ConfigMaps.TryAdd(uid, x),
+                V1Secret x => snapshot.Secrets.TryAdd(uid, x),
+                V1PersistentVolumeClaim x => snapshot.PersistentVolumeClaims.TryAdd(uid, x),
+                _ => throw new ArgumentException($"ClusterSnapshot does not hold {obj.GetType().Name} objects."),
+            };
+            if (!added) throw new ArgumentException($"Two fixture objects share the UID '{uid}'.");
+        }
+        return snapshot;
+    }
+
+    private static V1ObjectMeta Meta(string kind, string name, string? ns, Dictionary<string, string>? labels = null) => new()
+    {
+        Name = name,
+        NamespaceProperty = ns,
+        Uid = Uid(kind, ns, name),
+        Labels = labels,
+    };
+
+    private static V1IngressBackend Backend(string serviceName) => new()
+    {
+        Service = new V1IngressServiceBackend { Name = serviceName, Port = new V1ServiceBackendPort { Number = 80 } },
+    };
+}

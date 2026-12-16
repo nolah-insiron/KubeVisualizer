@@ -24,9 +24,10 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
-      - run: dotnet restore backend
-      - run: dotnet build backend -c Release --no-restore
-      # No test project yet (tracked in #14) - add `dotnet test` here when it lands.
+      # The test project references the backend, so this restores and builds both.
+      - run: dotnet restore backend.Tests
+      - run: dotnet build backend.Tests -c Release --no-restore
+      - run: dotnet test --project backend.Tests -c Release --no-build
 
   frontend:
     name: Frontend
