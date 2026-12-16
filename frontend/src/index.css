@@ -40,6 +40,9 @@
   --color-k8s-pod: oklch(0.75 0.15 165);
   --color-k8s-service: oklch(0.78 0.15 200);
   --color-k8s-ingress: oklch(0.78 0.16 300);
+  --color-k8s-ingressroute: oklch(0.76 0.17 325);
+  --color-k8s-gateway: oklch(0.72 0.18 350);
+  --color-k8s-httproute: oklch(0.78 0.13 335);
   --color-k8s-configmap: oklch(0.8 0.14 95);
   --color-k8s-secret: oklch(0.68 0.19 25);
   --color-k8s-node: oklch(0.7 0.02 260);

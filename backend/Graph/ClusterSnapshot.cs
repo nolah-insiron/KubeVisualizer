@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using k8s.Models;
+using KubeVisualizer.Api.Kubernetes.CustomResources;
 
 namespace KubeVisualizer.Api.Graph;
 
@@ -21,6 +22,12 @@ public class ClusterSnapshot
     public ConcurrentDictionary<string, V1Pod> Pods { get; } = new();
     public ConcurrentDictionary<string, V1Service> Services { get; } = new();
     public ConcurrentDictionary<string, V1Ingress> Ingresses { get; } = new();
+
+    // Third-party kinds: stay empty on a cluster that does not have their CRDs.
+    public ConcurrentDictionary<string, IngressRoute> IngressRoutes { get; } = new();
+    public ConcurrentDictionary<string, Gateway> Gateways { get; } = new();
+    public ConcurrentDictionary<string, HttpRoute> HttpRoutes { get; } = new();
+
     public ConcurrentDictionary<string, V1ConfigMap> ConfigMaps { get; } = new();
     public ConcurrentDictionary<string, V1Secret> Secrets { get; } = new();
     public ConcurrentDictionary<string, V1PersistentVolumeClaim> PersistentVolumeClaims { get; } = new();
@@ -38,6 +45,9 @@ public class ClusterSnapshot
         pods = Pods.Count,
         services = Services.Count,
         ingresses = Ingresses.Count,
+        ingressRoutes = IngressRoutes.Count,
+        gateways = Gateways.Count,
+        httpRoutes = HttpRoutes.Count,
         configMaps = ConfigMaps.Count,
         secrets = Secrets.Count,
         persistentVolumeClaims = PersistentVolumeClaims.Count,

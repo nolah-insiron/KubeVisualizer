@@ -3,7 +3,8 @@
 An interactive, dark-themed architecture diagram for a live Kubernetes cluster.
 Connects to your cluster, discovers Namespaces / Deployments / ReplicaSets /
 StatefulSets / DaemonSets / CronJobs / Jobs / Pods / Services / Ingresses / ConfigMaps /
-Secrets / PersistentVolumeClaims / Nodes, and renders them - and the
+Secrets / PersistentVolumeClaims / Nodes - plus Traefik IngressRoutes and Gateway API
+Gateways / HTTPRoutes where those are installed - and renders them - and the
 relationships between them - as a [React Flow](https://reactflow.dev) graph that
 updates live as the cluster changes.
 
@@ -50,6 +51,8 @@ public record KubeEdge(string Source, string Target, string Relation, object? Da
   (state, layout, filters, live-update wiring).
 - `fixtures/sample-app.yaml` - a small Deployment+Service+Ingress+ConfigMap+Secret you
   can apply to any cluster to have something concrete to look at.
+  `fixtures/sample-routes.yaml` adds a Traefik IngressRoute and a Gateway API
+  Gateway + HTTPRoute for it, on clusters that have those CRDs (k3s does).
 - `k8s/` - Kustomize manifests for running the image inside a cluster: `base/`
   (Namespace, ServiceAccount, ClusterRole, ClusterRoleBinding, Deployment, Service) and
   `overlays/homelab/` (GHCR image, Ingress with TLS).
@@ -332,11 +335,19 @@ to publish an unreleased commit; that image is tagged `:sha-<short>` only.
 - `apps`: `deployments`, `replicasets`, `statefulsets`, `daemonsets`
 - `batch`: `jobs`, `cronjobs`
 - `networking.k8s.io`: `ingresses`
+- `traefik.io`: `ingressroutes`; `gateway.networking.k8s.io`: `gateways`, `httproutes` -
+  only read where those CRDs exist
 
 The backend waits for the first list of every kind before it builds the graph, so with
 a ClusterRole that lacks one of these the graph stays empty and `/healthz/ready` answers
 503 (the log names the kind that fails). Re-apply `k8s/` when upgrading to a version
 that reads more kinds.
+
+The Traefik and Gateway API kinds are the exception: they are optional. On a cluster
+without their CRDs they are simply absent from the graph (one info line per kind in the
+log), and a ClusterRole without their rules costs a warning, not the graph. The backend
+looks for them again every minute, so installing Traefik or the Gateway API later needs
+no restart.
 
 This is intentionally the minimum needed to discover and render the resource kinds
 the app visualizes. It's cluster-scoped (`ClusterRole` + `ClusterRoleBinding`, not
@@ -388,10 +399,15 @@ Ingress host too.
   auto-laid-out left-to-right following ownership (Deployment → ReplicaSet → Pod,
   StatefulSet / DaemonSet → Pod, CronJob → Job → Pod)
   and reference (Service → Pod, Ingress → Service, Pod → ConfigMap/Secret) direction.
+- **Routing beyond Ingress**: a Traefik `IngressRoute` (`traefik.io/v1alpha1`) links
+  to the Services its routes name; a Gateway API `Gateway` links to the `HTTPRoute`s
+  attached to it, and each `HTTPRoute` to its backend Services
+  (`gateway.networking.k8s.io/v1`). Unlike an Ingress these may point into another
+  namespace, so their edges can cross namespace boxes.
 
 ## Scope / known limits
 
-- Designed for small/medium clusters (the backend lists + watches 14 resource kinds
+- Designed for small/medium clusters (the backend lists + watches 14 resource kinds, 17 with the optional ones,
   cluster-wide from a single instance, and rebuilds the whole graph on every
   debounced change) - not validated against clusters with thousands of nodes.
 - A single admin token instead of user accounts, no persistence, no multi-cluster support. One backend instance talks to
@@ -399,3 +415,8 @@ Ingress host too.
 - Volumes are shown for `EmptyDir`/`HostPath`/`PersistentVolumeClaim` sources;
   ConfigMap/Secret-backed volumes are represented via the existing "references" edge
   instead of a duplicate Volume node.
+- Of Traefik's and the Gateway API's kinds only HTTP routing is shown: no
+  `IngressRouteTCP`/`UDP`, `Middleware` or `TraefikService` nodes (an IngressRoute lists
+  its middlewares and non-Service backends in its details), no `GRPCRoute`/`TLSRoute`,
+  and only the `traefik.io` API group - not the `traefik.containo.us` one that Traefik
+  v3 dropped.

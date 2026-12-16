@@ -53,7 +53,9 @@ and cross-target `$TARGETARCH` - keep it that way so the arm64 image never needs
 **Tests** (`backend.Tests/`, xUnit v3): cover the pure graph logic —
 `RelationshipResolver`, `GraphBuilder`, `GraphDiff` — plus one broadcast tick of
 `ClusterWatchService` (`RebuildAndBroadcastAsync`, `internal` for the tests, with a
-hand-written recording hub) and the kubeconfig lookup (`KubeClientFactory.BuildConfig`,
+hand-written recording hub), how an informer treats a kind the cluster does not serve
+(`Informer`, also `internal`, driven with fake list/watch delegates), the hand-written
+CRD models (`CustomResourceTests`, from JSON manifests) and the kubeconfig lookup (`KubeClientFactory.BuildConfig`,
 which takes the environment as a lookup function, so tests never touch the real one).
 Fixtures are `k8s.Models` objects
 built with the factories in `backend.Tests/K8s.cs` and loaded into a `ClusterSnapshot`
@@ -105,8 +107,8 @@ public record KubeEdge(string Source, string Target, string Relation, object? Da
 ```
 
 `Type` is one of `Namespace`/`Deployment`/`ReplicaSet`/`StatefulSet`/`DaemonSet`/
-`CronJob`/`Job`/`Pod`/`Service`/`Ingress`/`ConfigMap`/`Secret`/`Node`/`Volume`/
-`PersistentVolumeClaim` and selects both the frontend's React Flow node
+`CronJob`/`Job`/`Pod`/`Service`/`Ingress`/`IngressRoute`/`Gateway`/`HTTPRoute`/
+`ConfigMap`/`Secret`/`Node`/`Volume`/`PersistentVolumeClaim` and selects both the frontend's React Flow node
 component and which typed record in `backend/Models/NodeData/` fills `Data`. `Id` is
 a stable, human-readable key (`{kind}/{namespace}/{name}`, `{kind}/{name}` for
 cluster-scoped kinds, `volume/{namespace}/{pod}/{volume}` for a pod's synthetic
@@ -134,6 +136,20 @@ across graph rebuilds. `Relation` on an edge is one of `owns`/`selects`/`routes`
    watch". The initial graph is built once every kind has completed its first list
    (retried, so an unreachable API server at startup doesn't crash the process).
    Each list/event signals a bounded `Channel<bool>`.
+   - **Optional kinds** (`Informer(..., optional: true)`, used by `CustomResourceInformer`
+     for Traefik `IngressRoute` and Gateway API `Gateway`/`HTTPRoute`): a 404 (CRD not
+     installed) or 403 (ClusterRole older than the kind) on list or watch is not a
+     failure - the store is emptied, the kind counts as synced and healthy, and it is
+     tried again every minute. Never make a kind every cluster has optional: its 403
+     would then show as "no such objects" instead of failing readiness.
+   - The client has no models for those CRDs: `Kubernetes/CustomResources/` holds
+     hand-written ones with only the fields `GraphBuilder` reads (`[JsonPropertyName]`
+     on every property), listed through `CustomObjects.ListCustomObjectForAllNamespacesAsync<T>`
+     and watched through the untyped `WatchListCustomObjectForAllNamespacesAsync`
+     (each event's object is a `JsonElement`). `CustomResourceTests` pins the property
+     names to real manifests. A CRD's schema allows more than the typed kinds do
+     (e.g. no `spec` at all), so read them null-safely - one throwing object would stall
+     every graph update.
 3. A debounce consumer loop drains that channel (coalescing rapid-fire changes over
    ~500ms — e.g. a 5-replica scale-up), rebuilds the **whole** graph via
    `Graph/GraphBuilder.cs` (cheap enough to always fully rebuild rather than
@@ -149,7 +165,9 @@ across graph rebuilds. `Relation` on an edge is one of `owns`/`selects`/`routes`
      "changed" on every tick. It compares `JsonSerializer.Serialize()` output instead.
 4. `Graph/RelationshipResolver.cs` holds the pure matching logic (owner-reference
    lookup by UID - Deployment → ReplicaSet → Pod, StatefulSet/DaemonSet/Job → Pod,
-   CronJob → Job; a StatefulSet's template-created PVCs by name; label-selector matching, config/secret/volume reference scanning, named
+   CronJob → Job; a StatefulSet's template-created PVCs by name; the backend/parent
+   references of IngressRoutes and HTTPRoutes with their defaulting rules;
+   label-selector matching, config/secret/volume reference scanning, named
    `targetPort` resolution against container ports) that `GraphBuilder` calls into
    when constructing edges.
 5. `Graph/GraphCache.cs` holds the latest built graph so REST reads

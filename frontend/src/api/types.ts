@@ -12,6 +12,9 @@ export type KubeNodeType =
   | 'Pod'
   | 'Service'
   | 'Ingress'
+  | 'IngressRoute'
+  | 'Gateway'
+  | 'HTTPRoute'
   | 'ConfigMap'
   | 'Secret'
   | 'Node'
@@ -237,6 +240,75 @@ export interface IngressNodeData {
   ingressClass: string | null
   rules: IngressRuleInfo[]
   loadBalancerIngressIps: string[]
+  labels: Record<string, string>
+  annotations: Record<string, string>
+}
+
+/** Where a route sends traffic. `kind` is `Service` unless it is something the graph has no node for. */
+export interface RouteBackendInfo {
+  kind: string
+  namespace: string
+  name: string
+  port: string | null
+  weight: number | null
+}
+
+export interface IngressRouteRuleInfo {
+  match: string | null
+  priority: number | null
+  services: RouteBackendInfo[]
+  middlewares: string[]
+}
+
+/** Traefik IngressRoute (traefik.io/v1alpha1). */
+export interface IngressRouteNodeData {
+  namespace: string
+  entryPoints: string[]
+  routes: IngressRouteRuleInfo[]
+  tlsSecretName: string | null
+  tlsCertResolver: string | null
+  labels: Record<string, string>
+  annotations: Record<string, string>
+}
+
+export interface GatewayListenerInfo {
+  name: string
+  port: number
+  protocol: string
+  hostname: string | null
+}
+
+/** Gateway API Gateway (gateway.networking.k8s.io/v1). */
+export interface GatewayNodeData {
+  namespace: string
+  gatewayClassName: string | null
+  listeners: GatewayListenerInfo[]
+  addresses: string[]
+  /** null while no controller has reported a Programmed condition. */
+  programmed: boolean | null
+  labels: Record<string, string>
+  annotations: Record<string, string>
+}
+
+export interface HttpRouteParentInfo {
+  kind: string
+  namespace: string
+  name: string
+  sectionName: string | null
+}
+
+export interface HttpRouteRuleInfo {
+  /** One entry per match, e.g. "PathPrefix /api" or "GET Exact /health". */
+  matches: string[]
+  backends: RouteBackendInfo[]
+}
+
+/** Gateway API HTTPRoute (gateway.networking.k8s.io/v1). */
+export interface HttpRouteNodeData {
+  namespace: string
+  hostnames: string[]
+  parents: HttpRouteParentInfo[]
+  rules: HttpRouteRuleInfo[]
   labels: Record<string, string>
   annotations: Record<string, string>
 }

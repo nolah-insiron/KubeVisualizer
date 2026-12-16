@@ -1,5 +1,6 @@
 using k8s;
 using k8s.Models;
+using KubeVisualizer.Api.Kubernetes.CustomResources;
 using KubeVisualizer.Api.Models.NodeData;
 
 namespace KubeVisualizer.Api.Graph;
@@ -137,6 +138,52 @@ public static class RelationshipResolver
         spec.Containers
             .Where(c => c.VolumeMounts?.Any(vm => vm.Name == volumeName) == true)
             .Select(c => c.Name);
+
+    /// <summary>
+    /// What one route of a Traefik IngressRoute sends traffic to, in the order written. A
+    /// service without a namespace is in the route's own; without a kind it is a
+    /// Kubernetes Service (the alternative, TraefikService, is Traefik's own object).
+    /// </summary>
+    public static IEnumerable<RouteBackendInfo> ScanBackends(IngressRoute route, IngressRouteRule rule) =>
+        (rule.Services ?? []).Select(s => new RouteBackendInfo(
+            string.IsNullOrEmpty(s.Kind) ? "Service" : s.Kind,
+            string.IsNullOrEmpty(s.Namespace) ? route.Metadata.NamespaceProperty : s.Namespace,
+            s.Name,
+            s.Port?.ToString(),
+            s.Weight));
+
+    /// <summary>
+    /// What one rule of a Gateway API HTTPRoute sends traffic to. A backendRef defaults to
+    /// a core Service in the route's own namespace; a backend of another API group (a mesh
+    /// or cloud backend) is reported as <c>Kind.group</c>, so it is never taken for a Service.
+    /// </summary>
+    public static IEnumerable<RouteBackendInfo> ScanBackends(HttpRoute route, HttpRouteRule rule) =>
+        (rule.BackendRefs ?? []).Select(b => new RouteBackendInfo(
+            QualifiedKind(b.Kind, b.Group, defaultKind: "Service", defaultGroup: ""),
+            string.IsNullOrEmpty(b.Namespace) ? route.Metadata.NamespaceProperty : b.Namespace,
+            b.Name,
+            b.Port?.ToString(),
+            b.Weight));
+
+    /// <summary>
+    /// What an HTTPRoute attaches to. A parentRef defaults to a Gateway in the route's own
+    /// namespace; any other parent (e.g. a Service, for a mesh) is reported as
+    /// <c>Kind.group</c>, so it is never taken for a Gateway.
+    /// </summary>
+    public static IEnumerable<HttpRouteParentInfo> ScanParents(HttpRoute route) =>
+        (route.Spec?.ParentRefs ?? []).Select(p => new HttpRouteParentInfo(
+            QualifiedKind(p.Kind, p.Group, defaultKind: "Gateway", defaultGroup: Gateway.Group),
+            string.IsNullOrEmpty(p.Namespace) ? route.Metadata.NamespaceProperty : p.Namespace,
+            p.Name,
+            p.SectionName));
+
+    /// <summary>The bare kind when it is in the reference's default API group, <c>Kind.group</c> otherwise.</summary>
+    private static string QualifiedKind(string? kind, string? group, string defaultKind, string defaultGroup)
+    {
+        kind = string.IsNullOrEmpty(kind) ? defaultKind : kind;
+        group ??= defaultGroup;
+        return group == defaultGroup ? kind : $"{kind}.{(group.Length == 0 ? "core" : group)}";
+    }
 
     /// <summary>Resolves a Service's targetPort (numeric or named) against a selected pod's container ports.</summary>
     public static (int? ContainerPort, string? ContainerName) ResolveTargetPort(V1ServicePort port, V1Pod pod)

@@ -13,6 +13,9 @@ import { JobDetails } from './JobDetails'
 import { PodDetails } from './PodDetails'
 import { ServiceDetails } from './ServiceDetails'
 import { IngressDetails } from './IngressDetails'
+import { IngressRouteDetails } from './IngressRouteDetails'
+import { GatewayDetails } from './GatewayDetails'
+import { HttpRouteDetails } from './HttpRouteDetails'
 import { ConfigMapDetails } from './ConfigMapDetails'
 import { SecretDetails } from './SecretDetails'
 import { WorkerNodeDetails } from './WorkerNodeDetails'
@@ -30,6 +33,9 @@ const DETAIL_COMPONENTS: Record<KubeNodeType, React.ComponentType<{ data: unknow
   Pod: PodDetails,
   Service: ServiceDetails,
   Ingress: IngressDetails,
+  IngressRoute: IngressRouteDetails,
+  Gateway: GatewayDetails,
+  HTTPRoute: HttpRouteDetails,
   ConfigMap: ConfigMapDetails,
   Secret: SecretDetails,
   Node: WorkerNodeDetails,

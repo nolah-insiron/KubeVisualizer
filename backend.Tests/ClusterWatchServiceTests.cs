@@ -1,6 +1,12 @@
+using System.Collections.Concurrent;
+using System.Net;
+using k8s;
+using k8s.Autorest;
+using k8s.Models;
 using KubeVisualizer.Api.Graph;
 using KubeVisualizer.Api.Hubs;
 using KubeVisualizer.Api.Kubernetes;
+using KubeVisualizer.Api.Kubernetes.CustomResources;
 using KubeVisualizer.Api.Models;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging;
@@ -8,8 +14,9 @@ using Microsoft.Extensions.Logging;
 namespace KubeVisualizer.Api.Tests;
 
 /// <summary>
-/// Covers one debounced tick (<see cref="ClusterWatchService.RebuildAndBroadcastAsync"/>);
-/// the informers need a live API server and are not tested here.
+/// Covers one debounced tick (<see cref="ClusterWatchService.RebuildAndBroadcastAsync"/>)
+/// and how an informer treats a kind the cluster does not serve, with hand-written list
+/// and watch calls. The real list/watch calls need a live API server and are not tested here.
 /// </summary>
 public class ClusterWatchServiceTests
 {
@@ -17,11 +24,12 @@ public class ClusterWatchServiceTests
     private readonly GraphCache _cache = new();
     private readonly RecordingHub _hub = new();
     private readonly RecordingLogger _logger = new();
+    private readonly ClusterSyncStatus _syncStatus = new();
     private readonly ClusterWatchService _service;
 
     public ClusterWatchServiceTests() =>
         // The tick never talks to the API server, so it needs no Kubernetes client.
-        _service = new ClusterWatchService(null!, _snapshot, _cache, _hub, new ClusterSyncStatus(), _logger);
+        _service = new ClusterWatchService(null!, _snapshot, _cache, _hub, _syncStatus, _logger);
 
     [Fact]
     public async Task Tick_caches_the_new_graph_and_broadcasts_the_delta()
@@ -91,6 +99,125 @@ public class ClusterWatchServiceTests
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _service.RebuildAndBroadcastAsync(shutdown.Token));
         Assert.DoesNotContain(_logger.Entries, e => e.Level == LogLevel.Error);
+    }
+
+    // ---- Optional kinds (CRDs) ----
+
+    /// <summary>
+    /// #9: on a cluster without Traefik or Gateway API the CRD kinds must simply be absent -
+    /// not hold up the first graph, not fail readiness, not fill the log with warnings.
+    /// </summary>
+    [Fact]
+    public async Task Optional_kind_that_is_not_installed_counts_as_synced_and_healthy()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var store = new ConcurrentDictionary<string, IngressRoute>();
+
+        var (run, firstSync) = _service.Informer(
+            "IngressRoute", store, _ => Fails<IngressRoute>(HttpStatusCode.NotFound), NeverWatched<IngressRoute>, stop.Token, optional: true);
+
+        await firstSync.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        Assert.Empty(store);
+        Assert.Empty(_syncStatus.KindsFailingLongerThan(TimeSpan.Zero));
+        Assert.DoesNotContain(_logger.Entries, e => e.Level >= LogLevel.Warning);
+
+        // It now only waits to look again, and shutdown ends that at once.
+        await stop.CancelAsync();
+        await run.WaitAsync(TimeSpan.FromSeconds(5), ct);
+    }
+
+    /// <summary>The CRD is there but the ClusterRole predates it: still no reason to block everything else, but worth a warning.</summary>
+    [Fact]
+    public async Task Optional_kind_that_may_not_be_listed_is_left_out_with_a_warning()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var store = new ConcurrentDictionary<string, IngressRoute>();
+
+        var (_, firstSync) = _service.Informer(
+            "IngressRoute", store, _ => Fails<IngressRoute>(HttpStatusCode.Forbidden), NeverWatched<IngressRoute>, stop.Token, optional: true);
+
+        await firstSync.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        Assert.Empty(_syncStatus.KindsFailingLongerThan(TimeSpan.Zero));
+        Assert.Single(_logger.Entries, e => e.Level == LogLevel.Warning);
+        await stop.CancelAsync();
+    }
+
+    /// <summary>The same answers from a kind every cluster has are real failures: it must not be shown as an empty kind.</summary>
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    public async Task Required_kind_that_cannot_be_listed_stays_unsynced_and_failing(HttpStatusCode status)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+        var (_, firstSync) = _service.Informer(
+            "Pod", new ConcurrentDictionary<string, V1Pod>(), _ => Fails<V1Pod>(status), NeverWatched<V1Pod>, stop.Token);
+
+        await Eventually(() => _syncStatus.KindsFailingLongerThan(TimeSpan.Zero).Contains("Pod"), ct);
+        Assert.False(firstSync.IsCompleted);
+        await stop.CancelAsync();
+    }
+
+    /// <summary>A CRD removed from a running cluster takes its objects with it; they must not linger in the graph.</summary>
+    [Fact]
+    public async Task Optional_kind_that_disappears_while_watched_is_emptied()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var store = new ConcurrentDictionary<string, IngressRoute>();
+        var route = K8s.IngressRoute("web");
+        var objectsWhenWatchStarted = -1;
+
+        var (_, firstSync) = _service.Informer(
+            "IngressRoute",
+            store,
+            _ => Task.FromResult(new CustomResourceList<IngressRoute> { Metadata = new V1ListMeta { ResourceVersion = "1" }, Items = [route] }),
+            (_, _, _) =>
+            {
+                objectsWhenWatchStarted = store.Count;
+                return FailingWatch<IngressRoute>(ApiError(HttpStatusCode.NotFound));
+            },
+            stop.Token,
+            optional: true);
+
+        await firstSync.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        await Eventually(() => objectsWhenWatchStarted >= 0 && store.IsEmpty, ct);
+        Assert.Equal(1, objectsWhenWatchStarted);
+        Assert.Empty(_syncStatus.KindsFailingLongerThan(TimeSpan.Zero));
+        await stop.CancelAsync();
+    }
+
+    private static Task<CustomResourceList<TItem>> Fails<TItem>(HttpStatusCode status) =>
+        Task.FromException<CustomResourceList<TItem>>(ApiError(status));
+
+    /// <summary>What the Kubernetes client throws for a non-success answer from the API server.</summary>
+    private static HttpOperationException ApiError(HttpStatusCode status) =>
+        new($"Operation returned an invalid status code '{status}'")
+        {
+            Response = new HttpResponseMessageWrapper(new HttpResponseMessage(status), ""),
+        };
+
+    private static IAsyncEnumerable<(WatchEventType, TItem)> NeverWatched<TItem>(string resourceVersion, Action<Exception> onError, CancellationToken ct) =>
+        throw new InvalidOperationException("A kind that could not be listed must not be watched.");
+
+    private static async IAsyncEnumerable<(WatchEventType, TItem)> FailingWatch<TItem>(Exception error)
+    {
+        await Task.Yield();
+        if (error is not null) throw error;
+        yield break;
+    }
+
+    private static async Task Eventually(Func<bool> condition, CancellationToken ct)
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < deadline, "Condition was not met within 5 seconds.");
+            await Task.Delay(10, ct);
+        }
     }
 
     private static IEnumerable<string> NodeIds((string Method, object?[] Args) sent) =>

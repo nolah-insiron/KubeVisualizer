@@ -1,6 +1,8 @@
+using System.Text.Json;
 using k8s;
 using k8s.Models;
 using KubeVisualizer.Api.Graph;
+using KubeVisualizer.Api.Kubernetes.CustomResources;
 
 namespace KubeVisualizer.Api.Tests;
 
@@ -187,6 +189,70 @@ internal static class K8s
         },
     };
 
+    /// <summary>A Traefik IngressRoute with one route that sends traffic to <paramref name="services"/>.</summary>
+    public static IngressRoute IngressRoute(string name, string ns = Ns, params IngressRouteService[] services) => new()
+    {
+        ApiVersion = "traefik.io/v1alpha1",
+        Kind = "IngressRoute",
+        Metadata = Meta("IngressRoute", name, ns),
+        Spec = new IngressRouteSpec
+        {
+            EntryPoints = ["websecure"],
+            Routes = [new IngressRouteRule { Match = $"Host(`{name}.example.test`)", Services = services }],
+        },
+    };
+
+    public static IngressRouteService RouteService(string name, string? ns = null, string? kind = null, int port = 80) => new()
+    {
+        Name = name,
+        Namespace = ns,
+        Kind = kind,
+        Port = JsonSerializer.SerializeToElement(port),
+    };
+
+    public static Gateway Gateway(string name, string ns = Ns) => new()
+    {
+        ApiVersion = "gateway.networking.k8s.io/v1",
+        Kind = "Gateway",
+        Metadata = Meta("Gateway", name, ns),
+        Spec = new GatewaySpec
+        {
+            GatewayClassName = "traefik",
+            Listeners = [new GatewayListener { Name = "web", Port = 8000, Protocol = "HTTP" }],
+        },
+    };
+
+    /// <summary>A Gateway API HTTPRoute with one rule that sends traffic to <paramref name="backends"/>.</summary>
+    public static HttpRoute HttpRoute(string name, string ns = Ns, GatewayApiReference[]? parents = null, params GatewayApiReference[] backends) => new()
+    {
+        ApiVersion = "gateway.networking.k8s.io/v1",
+        Kind = "HTTPRoute",
+        Metadata = Meta("HTTPRoute", name, ns),
+        Spec = new HttpRouteSpec
+        {
+            ParentRefs = parents,
+            Hostnames = [$"{name}.example.test"],
+            Rules =
+            [
+                new HttpRouteRule
+                {
+                    Matches = [new HttpRouteMatch { Path = new HttpRoutePathMatch { Type = "PathPrefix", Value = "/" } }],
+                    BackendRefs = backends,
+                },
+            ],
+        },
+    };
+
+    /// <summary>A parentRef or backendRef: only the name is mandatory, the rest falls back to the Gateway API defaults.</summary>
+    public static GatewayApiReference Ref(string name, string? ns = null, string? kind = null, string? group = null, int? port = null) => new()
+    {
+        Name = name,
+        Namespace = ns,
+        Kind = kind,
+        Group = group,
+        Port = port,
+    };
+
     public static V1ConfigMap ConfigMap(string name, string ns = Ns, params string[] keys) => new()
     {
         Metadata = Meta("ConfigMap", name, ns),
@@ -227,6 +293,9 @@ internal static class K8s
                 V1Pod x => snapshot.Pods.TryAdd(uid, x),
                 V1Service x => snapshot.Services.TryAdd(uid, x),
                 V1Ingress x => snapshot.Ingresses.TryAdd(uid, x),
+                IngressRoute x => snapshot.IngressRoutes.TryAdd(uid, x),
+                Gateway x => snapshot.Gateways.TryAdd(uid, x),
+                HttpRoute x => snapshot.HttpRoutes.TryAdd(uid, x),
                 V1ConfigMap x => snapshot.ConfigMaps.TryAdd(uid, x),
                 V1Secret x => snapshot.Secrets.TryAdd(uid, x),
                 V1PersistentVolumeClaim x => snapshot.PersistentVolumeClaims.TryAdd(uid, x),

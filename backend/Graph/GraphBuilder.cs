@@ -1,4 +1,5 @@
 using k8s.Models;
+using KubeVisualizer.Api.Kubernetes.CustomResources;
 using KubeVisualizer.Api.Models;
 using KubeVisualizer.Api.Models.NodeData;
 
@@ -26,6 +27,9 @@ public static class GraphBuilder
         var pods = snapshot.Pods.Values.ToList();
         var services = snapshot.Services.Values.ToList();
         var ingresses = snapshot.Ingresses.Values.ToList();
+        var ingressRoutes = snapshot.IngressRoutes.Values.ToList();
+        var gateways = snapshot.Gateways.Values.ToList();
+        var httpRoutes = snapshot.HttpRoutes.Values.ToList();
         var configMaps = snapshot.ConfigMaps.Values.ToList();
         // Helm stores one release-history Secret per revision; they're pure noise here.
         var secrets = snapshot.Secrets.Values.Where(s => s.Type != "helm.sh/release.v1").ToList();
@@ -191,7 +195,58 @@ public static class GraphBuilder
             }
         }
 
+        foreach (var route in ingressRoutes)
+        {
+            var rules = (route.Spec?.Routes ?? [])
+                .Select(r => new IngressRouteRuleInfo(
+                    r.Match,
+                    r.Priority,
+                    RelationshipResolver.ScanBackends(route, r).ToList(),
+                    (r.Middlewares ?? []).Select(m => m.Name).ToList()))
+                .ToList();
+
+            nodes.Add(BuildIngressRouteNode(route, rules));
+            AddRoutesToServices(Id("ingressroute", route.Metadata), rules.SelectMany(r => r.Services));
+        }
+
+        foreach (var gateway in gateways) nodes.Add(BuildGatewayNode(gateway));
+
+        foreach (var route in httpRoutes)
+        {
+            var routeId = Id("httproute", route.Metadata);
+            var parents = RelationshipResolver.ScanParents(route).ToList();
+            var rules = (route.Spec?.Rules ?? [])
+                .Select(r => new HttpRouteRuleInfo(
+                    (r.Matches ?? []).Select(DescribeMatch).ToList(),
+                    RelationshipResolver.ScanBackends(route, r).ToList()))
+                .ToList();
+
+            nodes.Add(BuildHttpRouteNode(route, parents, rules));
+
+            foreach (var parent in parents.Where(p => p.Kind == "Gateway").DistinctBy(p => (p.Namespace, p.Name)))
+            {
+                if (!gateways.Any(g => g.Metadata.Name == parent.Name && g.Metadata.NamespaceProperty == parent.Namespace))
+                    continue;
+
+                edges.Add(new KubeEdge(IdBuilder.Namespaced("gateway", parent.Namespace, parent.Name), routeId, "routes"));
+            }
+
+            AddRoutesToServices(routeId, rules.SelectMany(r => r.Backends));
+        }
+
         return new KubeGraph(nodes, edges);
+
+        // Unlike an Ingress, these routes may name a Service in another namespace.
+        void AddRoutesToServices(string routeId, IEnumerable<RouteBackendInfo> backends)
+        {
+            foreach (var backend in backends.Where(b => b.Kind == "Service").DistinctBy(b => (b.Namespace, b.Name)))
+            {
+                if (!services.Any(s => s.Metadata.Name == backend.Name && s.Metadata.NamespaceProperty == backend.Namespace))
+                    continue;
+
+                edges.Add(new KubeEdge(routeId, IdBuilder.Namespaced("service", backend.Namespace, backend.Name), "routes"));
+            }
+        }
     }
 
     private static KubeNode BuildNamespaceNode(V1Namespace ns) => new(
@@ -447,6 +502,59 @@ public static class GraphBuilder
                 lbIps,
                 Labels(ingress.Metadata),
                 Annotations(ingress.Metadata)));
+    }
+
+    private static KubeNode BuildIngressRouteNode(IngressRoute route, IReadOnlyList<IngressRouteRuleInfo> rules) => new(
+        Id("ingressroute", route.Metadata),
+        "IngressRoute",
+        route.Metadata.Name,
+        new IngressRouteNodeData(
+            route.Metadata.NamespaceProperty,
+            (route.Spec?.EntryPoints ?? []).ToList(),
+            rules,
+            route.Spec?.Tls?.SecretName,
+            route.Spec?.Tls?.CertResolver,
+            Labels(route.Metadata),
+            Annotations(route.Metadata)));
+
+    private static KubeNode BuildGatewayNode(Gateway gateway)
+    {
+        var programmed = gateway.Status?.Conditions?.FirstOrDefault(c => c.Type == "Programmed")?.Status;
+
+        return new KubeNode(
+            Id("gateway", gateway.Metadata),
+            "Gateway",
+            gateway.Metadata.Name,
+            new GatewayNodeData(
+                gateway.Metadata.NamespaceProperty,
+                gateway.Spec?.GatewayClassName,
+                (gateway.Spec?.Listeners ?? [])
+                    .Select(l => new GatewayListenerInfo(l.Name, l.Port, l.Protocol ?? "HTTP", l.Hostname))
+                    .ToList(),
+                (gateway.Status?.Addresses ?? []).Select(a => a.Value).Where(v => v is not null).Select(v => v!).ToList(),
+                programmed is null ? null : programmed == "True",
+                Labels(gateway.Metadata),
+                Annotations(gateway.Metadata)));
+    }
+
+    private static KubeNode BuildHttpRouteNode(
+        HttpRoute route, IReadOnlyList<HttpRouteParentInfo> parents, IReadOnlyList<HttpRouteRuleInfo> rules) => new(
+        Id("httproute", route.Metadata),
+        "HTTPRoute",
+        route.Metadata.Name,
+        new HttpRouteNodeData(
+            route.Metadata.NamespaceProperty,
+            (route.Spec?.Hostnames ?? []).ToList(),
+            parents,
+            rules,
+            Labels(route.Metadata),
+            Annotations(route.Metadata)));
+
+    /// <summary>E.g. <c>PathPrefix /api</c> or <c>GET Exact /health</c>; a match without a path means every path.</summary>
+    private static string DescribeMatch(HttpRouteMatch match)
+    {
+        var path = $"{match.Path?.Type ?? "PathPrefix"} {match.Path?.Value ?? "/"}";
+        return match.Method is null ? path : $"{match.Method} {path}";
     }
 
     private static KubeNode BuildConfigMapNode(V1ConfigMap cm) => new(

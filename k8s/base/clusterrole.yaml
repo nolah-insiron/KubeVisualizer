@@ -38,3 +38,14 @@ rules:
     resources:
       - ingresses
     verbs: ["get", "list", "watch"]
+  # Third-party kinds, read only where their CRDs are installed. A rule for an API
+  # group the cluster does not have is harmless.
+  - apiGroups: ["traefik.io"]
+    resources:
+      - ingressroutes
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["gateway.networking.k8s.io"]
+    resources:
+      - gateways
+      - httproutes
+    verbs: ["get", "list", "watch"]
