@@ -4,6 +4,7 @@ import type { KubeEdge, KubeGraph, KubeNode } from '@/api/types'
 import { layoutGraph } from './layout'
 import { mapKubeGraph } from './mapKubeGraph'
 import type { KubeFlowEdge as Edge, KubeFlowNode as Node } from './flowTypes'
+import { loadSavedPositions, storeSavedPositions, type SavedPosition } from './savedPositions'
 
 function edgeKey(e: { source: string; target: string; relation: string }) {
   return `${e.source}->${e.target}:${e.relation}`
@@ -15,12 +16,14 @@ interface GraphState {
   nodes: Node[]
   edges: Edge[]
   selectedNodeId: string | null
-  hasManualPosition: Set<string>
+  /** Where the user dragged a node to; such a node keeps its place across relayouts and reloads. */
+  manualPositions: Map<string, SavedPosition>
   loaded: boolean
 
   onNodesChange: OnNodesChange<Node>
   onEdgesChange: OnEdgesChange<Edge>
   onNodeDragStop: (id: string) => void
+  resetLayout: () => void
   setSelectedNodeId: (id: string | null) => void
 
   loadGraph: (graph: KubeGraph) => void
@@ -37,7 +40,7 @@ export const useGraphStore = create<GraphState>((set, get) => {
     const graph: KubeGraph = { nodes: [...kubeNodes.values()], edges: [...kubeEdges.values()] }
     const { nodes, edges } = mapKubeGraph(graph)
     const { positions, namespaceSizes } = layoutGraph(nodes, edges)
-    const manual = get().hasManualPosition
+    const manual = get().manualPositions
     const previous = new Map(get().nodes.map((n) => [n.id, n]))
 
     const positioned = nodes.map((node) => {
@@ -45,10 +48,9 @@ export const useGraphStore = create<GraphState>((set, get) => {
       // React Flow from treating each card as new and measuring it again.
       const measured = previous.get(node.id)?.measured
       if (measured) node = { ...node, measured }
-      if (manual.has(node.id) && previous.has(node.id)) {
-        return { ...node, position: previous.get(node.id)!.position }
-      }
-      const pos = positions.get(node.id) ?? { x: 0, y: 0 }
+      const pos = manual.get(node.id) ?? positions.get(node.id) ?? { x: 0, y: 0 }
+      // A namespace box takes its size from the layout also when it was dragged: its
+      // card fills the node, so without one it collapses.
       const size = namespaceSizes.get(node.id)
       return {
         ...node,
@@ -60,22 +62,46 @@ export const useGraphStore = create<GraphState>((set, get) => {
     set({ nodes: positioned, edges, loaded: true })
   }
 
+  /**
+   * Drops the stored positions of resources that were deleted while the page was closed -
+   * pod names change on every rollout, so the list would otherwise only grow. An empty
+   * graph is what a backend that is still starting sends, not a cluster with nothing in
+   * it, so it forgets nothing.
+   */
+  function forgetPositionsOfMissingNodes() {
+    const { kubeNodes, manualPositions } = get()
+    if (kubeNodes.size === 0) return
+    const kept = new Map([...manualPositions].filter(([id]) => kubeNodes.has(id)))
+    if (kept.size === manualPositions.size) return
+    set({ manualPositions: kept })
+    storeSavedPositions(kept)
+  }
+
   return {
     kubeNodes: new Map(),
     kubeEdges: new Map(),
     nodes: [],
     edges: [],
     selectedNodeId: null,
-    hasManualPosition: new Set(),
+    manualPositions: loadSavedPositions(),
     loaded: false,
 
     onNodesChange: (changes) => set({ nodes: changes.applyTo(get().nodes) }),
     onEdgesChange: (changes) => set({ edges: changes.applyTo(get().edges) }),
 
     onNodeDragStop: (id) => {
-      const next = new Set(get().hasManualPosition)
-      next.add(id)
-      set({ hasManualPosition: next })
+      const node = get().nodes.find((n) => n.id === id)
+      if (!node) return
+      const next = new Map(get().manualPositions)
+      next.set(id, { x: node.position.x, y: node.position.y })
+      set({ manualPositions: next })
+      storeSavedPositions(next)
+    },
+
+    resetLayout: () => {
+      set({ manualPositions: new Map() })
+      storeSavedPositions(new Map())
+      rebuildFlow()
     },
 
     setSelectedNodeId: (id) => set({ selectedNodeId: id }),
@@ -85,6 +111,7 @@ export const useGraphStore = create<GraphState>((set, get) => {
         kubeNodes: new Map(graph.nodes.map((n) => [n.id, n])),
         kubeEdges: new Map(graph.edges.map((e) => [edgeKey(e), e])),
       })
+      forgetPositionsOfMissingNodes()
       rebuildFlow()
     },
 
@@ -95,7 +122,8 @@ export const useGraphStore = create<GraphState>((set, get) => {
         nodes: [],
         edges: [],
         selectedNodeId: null,
-        hasManualPosition: new Set(),
+        // Signing out does not discard the arrangement: read back what is stored.
+        manualPositions: loadSavedPositions(),
         loaded: false,
       }),
 
@@ -108,12 +136,13 @@ export const useGraphStore = create<GraphState>((set, get) => {
 
     removeNodes: (ids) => {
       const next = new Map(get().kubeNodes)
-      const manual = new Set(get().hasManualPosition)
+      const manual = new Map(get().manualPositions)
       for (const id of ids) {
         next.delete(id)
         manual.delete(id)
       }
-      set({ kubeNodes: next, hasManualPosition: manual })
+      if (manual.size !== get().manualPositions.size) storeSavedPositions(manual)
+      set({ kubeNodes: next, manualPositions: manual })
       rebuildFlow()
     },
 

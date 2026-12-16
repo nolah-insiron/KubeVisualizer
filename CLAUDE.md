@@ -230,8 +230,12 @@ a status re-check, and leaving the authenticated state resets the graph store.
    (container count, port count, etc.) since dagre needs a size up front and doesn't
    measure real DOM — if a node component's content grows, bump its estimate here or
    cards will visually overlap. A node's position is preserved across relayouts once
-   the user has dragged it (tracked in `hasManualPosition`), and is otherwise
-   recomputed on every structural change.
+   the user has dragged it, and is otherwise recomputed on every structural change.
+   Dragged positions live in the store's `manualPositions` and in localStorage
+   (`graph/savedPositions.ts`, every access in try/catch), so they survive a reload;
+   the toolbar's Reset layout clears them. Positions of nodes that no longer exist are
+   dropped when a non-empty graph loads - never on an empty one, which is what a
+   backend that is still starting sends.
 4. `graph/filters.ts` (`useVisibleGraph`) derives `hidden`/`dimmed` flags from the
    namespace/resource-type filters (`graph/uiStore.ts`) and from a selected node's
    one-hop neighborhood, without touching the underlying store. It also **bridges**
