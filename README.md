@@ -1,8 +1,9 @@
 # KubeVisualizer
 
 An interactive, dark-themed architecture diagram for a live Kubernetes cluster.
-Connects to your cluster, discovers Namespaces / Deployments / ReplicaSets / Pods /
-Services / Ingresses / ConfigMaps / Secrets / Nodes, and renders them - and the
+Connects to your cluster, discovers Namespaces / Deployments / ReplicaSets /
+StatefulSets / DaemonSets / CronJobs / Jobs / Pods / Services / Ingresses / ConfigMaps /
+Secrets / PersistentVolumeClaims / Nodes, and renders them - and the
 relationships between them - as a [React Flow](https://reactflow.dev) graph that
 updates live as the cluster changes.
 
@@ -168,15 +169,21 @@ Want something to look at right away? Apply the sample fixture to your cluster:
 kubectl apply -f fixtures/sample-app.yaml
 ```
 
-This creates a `learning` namespace with a couple of Deployments, a Service, an
-Ingress, a ConfigMap, and a Secret - and a good target for trying live updates:
+This creates a `learning` namespace with a couple of Deployments, a StatefulSet, a
+DaemonSet, a CronJob, Services, an Ingress, a ConfigMap, and a Secret - and a good
+target for trying live updates:
 
 ```bash
 kubectl scale deployment/api -n learning --replicas=5   # watch new Pods appear
 kubectl delete pod <pod-name> -n learning                # watch it disappear
+kubectl scale statefulset/db -n learning --replicas=3   # a new Pod and its own PVC
 ```
 
-Remove it again with `kubectl delete -f fixtures/sample-app.yaml`.
+The CronJob starts a short Job every two minutes, so Jobs and their Pods come and go
+on their own.
+
+Remove it again with `kubectl delete -f fixtures/sample-app.yaml` (deleting the
+namespace also removes the StatefulSet's PVCs).
 
 ### Kubeconfig requirements
 
@@ -322,8 +329,14 @@ to publish an unreleased commit; that image is tagged `:sha-<short>` only.
 
 - core: `namespaces`, `pods`, `services`, `configmaps`, `secrets`, `nodes`,
   `persistentvolumeclaims`
-- `apps`: `deployments`, `replicasets`
+- `apps`: `deployments`, `replicasets`, `statefulsets`, `daemonsets`
+- `batch`: `jobs`, `cronjobs`
 - `networking.k8s.io`: `ingresses`
+
+The backend waits for the first list of every kind before it builds the graph, so with
+a ClusterRole that lacks one of these the graph stays empty and `/healthz/ready` answers
+503 (the log names the kind that fails). Re-apply `k8s/` when upgrading to a version
+that reads more kinds.
 
 This is intentionally the minimum needed to discover and render the resource kinds
 the app visualizes. It's cluster-scoped (`ClusterRole` + `ClusterRoleBinding`, not
@@ -359,10 +372,10 @@ Ingress host too.
 
 ## Using it
 
-- **Toolbar**: namespace filter, resource-type filter (checkboxes - Deployments,
-  Pods, Services, Ingresses, ConfigMaps, Secrets are shown by default; ReplicaSets
-  and Nodes are hidden by default to reduce clutter, matching Kubernetes' own
-  ownership-chain redundancy), search (`⌘K`), fit-view, refresh, a live
+- **Toolbar**: namespace filter, resource-type filter (checkboxes - everything is
+  shown by default except ReplicaSets and pod-local Volumes, which mostly repeat what
+  the Deployment and the Pod already say; hiding a type in the middle of an ownership
+  chain, e.g. Jobs, keeps its neighbours connected), search (`⌘K`), fit-view, refresh, a live
   connection indicator, and sign out.
 - **Click any node** to open its details panel on the right. Secrets always show
   keys only; click the eye icon next to a key to fetch and reveal that value.
@@ -372,12 +385,13 @@ Ingress host too.
   Node to draw the lines from all its pods. These links are hidden otherwise - one per
   pod would bury the graph.
 - Namespaces render as large dashed containers; each namespace's contents are
-  auto-laid-out left-to-right following ownership (Deployment → ReplicaSet → Pod)
+  auto-laid-out left-to-right following ownership (Deployment → ReplicaSet → Pod,
+  StatefulSet / DaemonSet → Pod, CronJob → Job → Pod)
   and reference (Service → Pod, Ingress → Service, Pod → ConfigMap/Secret) direction.
 
 ## Scope / known limits
 
-- Designed for small/medium clusters (the backend lists + watches 9 resource kinds
+- Designed for small/medium clusters (the backend lists + watches 14 resource kinds
   cluster-wide from a single instance, and rebuilds the whole graph on every
   debounced change) - not validated against clusters with thousands of nodes.
 - A single admin token instead of user accounts, no persistence, no multi-cluster support. One backend instance talks to

@@ -142,6 +142,73 @@ public class RelationshipResolverTests
         Assert.Null(RelationshipResolver.FindOwner(stale, [K8s.Deployment("api")]));
     }
 
+    [Fact]
+    public void Pod_owner_can_be_a_stateful_set_a_daemon_set_or_a_job()
+    {
+        var statefulSet = K8s.StatefulSet("db");
+        var daemonSet = K8s.DaemonSet("log-agent");
+        var job = K8s.Job("migrate");
+
+        Assert.Same(statefulSet, RelationshipResolver.FindOwner(K8s.Pod("db-0", owner: statefulSet), [K8s.StatefulSet("other"), statefulSet]));
+        Assert.Same(daemonSet, RelationshipResolver.FindOwner(K8s.Pod("log-agent-x7k2p", owner: daemonSet), [K8s.DaemonSet("other"), daemonSet]));
+        Assert.Same(job, RelationshipResolver.FindOwner(K8s.Pod("migrate-9zq4d", owner: job), [K8s.Job("other"), job]));
+    }
+
+    /// <summary>Each lookup only follows an ownerReference of its own kind, whatever UID that reference carries.</summary>
+    [Fact]
+    public void Pod_owned_by_one_kind_is_not_owned_by_the_others()
+    {
+        var statefulSet = K8s.StatefulSet("db");
+        var pod = K8s.Pod("db-0", owner: statefulSet);
+        var daemonSet = K8s.DaemonSet("db");
+        daemonSet.Metadata.Uid = statefulSet.Metadata.Uid;
+        var job = K8s.Job("db");
+        job.Metadata.Uid = statefulSet.Metadata.Uid;
+
+        Assert.Null(RelationshipResolver.FindOwner(pod, [daemonSet]));
+        Assert.Null(RelationshipResolver.FindOwner(pod, [job]));
+    }
+
+    [Fact]
+    public void Job_owner_is_the_cron_job_its_owner_reference_points_at()
+    {
+        var owner = K8s.CronJob("backup");
+        var job = K8s.Job("backup-29000000", owner: owner);
+
+        Assert.Same(owner, RelationshipResolver.FindOwner(job, [K8s.CronJob("report"), owner]));
+        Assert.Null(RelationshipResolver.FindOwner(K8s.Job("one-off"), [owner]));
+        // The owning CronJob is gone from the snapshot.
+        Assert.Null(RelationshipResolver.FindOwner(job, [K8s.CronJob("report")]));
+    }
+
+    // ---- StatefulSet volume claim templates ----
+
+    [Fact]
+    public void Template_claims_are_the_ordinal_named_claims_in_the_sets_namespace()
+    {
+        var statefulSet = K8s.StatefulSet("db");
+        V1PersistentVolumeClaim[] claims =
+        [
+            K8s.Pvc("data-db-0"),
+            K8s.Pvc("data-db-12"),
+            K8s.Pvc("data-db-0", ns: "other"),
+            K8s.Pvc("wal-db-0"),
+            // Belongs to the StatefulSet "db-replica", whose name merely starts the same.
+            K8s.Pvc("data-db-replica-0"),
+            K8s.Pvc("data-db-"),
+            K8s.Pvc("data-db-0a"),
+            K8s.Pvc("data-db"),
+        ];
+
+        Assert.Equal(
+            ["data-db-0", "data-db-12"],
+            RelationshipResolver.FindTemplateClaims(statefulSet, "data", claims).Select(c => c.Metadata.Name));
+        Assert.All(
+            RelationshipResolver.FindTemplateClaims(statefulSet, "data", claims),
+            c => Assert.Equal(K8s.Ns, c.Metadata.NamespaceProperty));
+        Assert.Empty(RelationshipResolver.FindTemplateClaims(statefulSet, "logs", claims));
+    }
+
     // ---- ConfigMap / Secret reference scanning ----
 
     [Fact]

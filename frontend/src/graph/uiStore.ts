@@ -3,6 +3,10 @@ import type { KubeNodeType } from '@/api/types'
 
 export const TOGGLEABLE_TYPES: KubeNodeType[] = [
   'Deployment',
+  'StatefulSet',
+  'DaemonSet',
+  'CronJob',
+  'Job',
   'Pod',
   'Service',
   'Ingress',
@@ -17,6 +21,10 @@ export const TOGGLEABLE_TYPES: KubeNodeType[] = [
 const DEFAULT_VISIBILITY: Record<KubeNodeType, boolean> = {
   Namespace: true,
   Deployment: true,
+  StatefulSet: true,
+  DaemonSet: true,
+  CronJob: true,
+  Job: true,
   Pod: true,
   Service: true,
   Ingress: true,

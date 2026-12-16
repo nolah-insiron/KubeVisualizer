@@ -9,6 +9,10 @@ import {
   Layers,
   Database,
   HardDrive,
+  ListOrdered,
+  LayoutGrid,
+  CalendarClock,
+  ListChecks,
   type LucideIcon,
 } from 'lucide-react'
 import type { KubeNodeType } from '@/api/types'
@@ -17,6 +21,10 @@ export const RESOURCE_META: Record<KubeNodeType, { icon: LucideIcon; accent: str
   Namespace: { icon: Layers, accent: 'var(--color-k8s-namespace)', label: 'Namespace' },
   Deployment: { icon: Boxes, accent: 'var(--color-k8s-deployment)', label: 'Deployment' },
   ReplicaSet: { icon: Layers, accent: 'var(--color-k8s-replicaset)', label: 'ReplicaSet' },
+  StatefulSet: { icon: ListOrdered, accent: 'var(--color-k8s-statefulset)', label: 'StatefulSet' },
+  DaemonSet: { icon: LayoutGrid, accent: 'var(--color-k8s-daemonset)', label: 'DaemonSet' },
+  CronJob: { icon: CalendarClock, accent: 'var(--color-k8s-cronjob)', label: 'CronJob' },
+  Job: { icon: ListChecks, accent: 'var(--color-k8s-job)', label: 'Job' },
   Pod: { icon: Box, accent: 'var(--color-k8s-pod)', label: 'Pod' },
   Service: { icon: Network, accent: 'var(--color-k8s-service)', label: 'Service' },
   Ingress: { icon: Globe, accent: 'var(--color-k8s-ingress)', label: 'Ingress' },

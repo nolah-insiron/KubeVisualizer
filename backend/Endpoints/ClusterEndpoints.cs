@@ -26,14 +26,14 @@ public static class ClusterEndpoints
         app.MapGet("/api/namespaces/{ns}/graph", (string ns, GraphCache cache) =>
         {
             var graph = cache.Current;
-            var namespacedTypes = new HashSet<string> { "Namespace", "Deployment", "ReplicaSet", "Pod", "Service", "Ingress", "ConfigMap", "Secret", "Volume", "PersistentVolumeClaim" };
 
             bool BelongsToNamespace(Models.KubeNode n)
             {
-                if (!namespacedTypes.Contains(n.Type)) return true; // cluster-scoped, always included
                 if (n.Type == "Namespace") return n.Name == ns;
-                var namespaceProp = n.Data.GetType().GetProperty("Namespace")?.GetValue(n.Data) as string;
-                return namespaceProp == ns;
+                // Every namespaced kind's data record has a Namespace; cluster-scoped
+                // kinds (Node) have none and are always included.
+                var namespaceProp = n.Data.GetType().GetProperty("Namespace");
+                return namespaceProp is null || namespaceProp.GetValue(n.Data) as string == ns;
             }
 
             var nodes = graph.Nodes.Where(BelongsToNamespace).ToList();

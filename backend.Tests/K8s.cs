@@ -48,7 +48,7 @@ internal static class K8s
         {
             Replicas = replicas,
             Selector = new V1LabelSelector { MatchLabels = new Dictionary<string, string> { ["app"] = name } },
-            Template = new V1PodTemplateSpec { Spec = new V1PodSpec { Containers = [Container()] } },
+            Template = PodTemplate(),
         },
     };
 
@@ -60,16 +60,84 @@ internal static class K8s
         return new V1ReplicaSet { Metadata = meta, Spec = new V1ReplicaSetSpec { Replicas = 1 } };
     }
 
+    public static V1StatefulSet StatefulSet(string name, string ns = Ns, int replicas = 1, params string[] claimTemplates) => new()
+    {
+        Metadata = Meta("StatefulSet", name, ns),
+        Spec = new V1StatefulSetSpec
+        {
+            Replicas = replicas,
+            ServiceName = name,
+            Selector = new V1LabelSelector { MatchLabels = new Dictionary<string, string> { ["app"] = name } },
+            Template = PodTemplate(),
+            VolumeClaimTemplates = claimTemplates.Length == 0
+                ? null
+                : claimTemplates
+                    .Select(template => new V1PersistentVolumeClaim
+                    {
+                        Metadata = new V1ObjectMeta { Name = template },
+                        Spec = new V1PersistentVolumeClaimSpec
+                        {
+                            AccessModes = ["ReadWriteOnce"],
+                            StorageClassName = "local-path",
+                            Resources = new V1VolumeResourceRequirements
+                            {
+                                Requests = new Dictionary<string, ResourceQuantity> { ["storage"] = new("1Gi") },
+                            },
+                        },
+                    })
+                    .ToList(),
+        },
+    };
+
+    public static V1DaemonSet DaemonSet(string name, string ns = Ns) => new()
+    {
+        Metadata = Meta("DaemonSet", name, ns),
+        Spec = new V1DaemonSetSpec
+        {
+            Selector = new V1LabelSelector { MatchLabels = new Dictionary<string, string> { ["app"] = name } },
+            Template = PodTemplate(),
+        },
+    };
+
+    public static V1CronJob CronJob(string name, string ns = Ns, string schedule = "*/5 * * * *") => new()
+    {
+        Metadata = Meta("CronJob", name, ns),
+        Spec = new V1CronJobSpec
+        {
+            Schedule = schedule,
+            JobTemplate = new V1JobTemplateSpec { Spec = new V1JobSpec { Template = PodTemplate() } },
+        },
+    };
+
+    public static V1Job Job(string name, string ns = Ns, V1CronJob? owner = null)
+    {
+        var meta = Meta("Job", name, ns);
+        if (owner is not null) meta.OwnerReferences = [OwnerRef("CronJob", owner.Metadata)];
+        return new V1Job { Metadata = meta, Spec = new V1JobSpec { Template = PodTemplate() } };
+    }
+
+    /// <param name="owner">The pod's controller: a ReplicaSet, StatefulSet, DaemonSet or Job.</param>
     public static V1Pod Pod(
         string name,
         string ns = Ns,
         Dictionary<string, string>? labels = null,
-        V1ReplicaSet? owner = null,
+        IKubernetesObject<V1ObjectMeta>? owner = null,
         string? nodeName = null,
         V1PodSpec? spec = null)
     {
         var meta = Meta("Pod", name, ns, labels);
-        if (owner is not null) meta.OwnerReferences = [OwnerRef("ReplicaSet", owner.Metadata)];
+        if (owner is not null)
+        {
+            var ownerKind = owner switch
+            {
+                V1ReplicaSet => "ReplicaSet",
+                V1StatefulSet => "StatefulSet",
+                V1DaemonSet => "DaemonSet",
+                V1Job => "Job",
+                _ => throw new ArgumentException($"{owner.GetType().Name} does not control pods."),
+            };
+            meta.OwnerReferences = [OwnerRef(ownerKind, owner.Metadata)];
+        }
         spec ??= new V1PodSpec { Containers = [Container()] };
         spec.NodeName ??= nodeName;
         return new V1Pod { Metadata = meta, Spec = spec, Status = new V1PodStatus { Phase = "Running" } };
@@ -152,6 +220,10 @@ internal static class K8s
                 V1Node x => snapshot.Nodes.TryAdd(uid, x),
                 V1Deployment x => snapshot.Deployments.TryAdd(uid, x),
                 V1ReplicaSet x => snapshot.ReplicaSets.TryAdd(uid, x),
+                V1StatefulSet x => snapshot.StatefulSets.TryAdd(uid, x),
+                V1DaemonSet x => snapshot.DaemonSets.TryAdd(uid, x),
+                V1CronJob x => snapshot.CronJobs.TryAdd(uid, x),
+                V1Job x => snapshot.Jobs.TryAdd(uid, x),
                 V1Pod x => snapshot.Pods.TryAdd(uid, x),
                 V1Service x => snapshot.Services.TryAdd(uid, x),
                 V1Ingress x => snapshot.Ingresses.TryAdd(uid, x),
@@ -172,6 +244,8 @@ internal static class K8s
         Uid = Uid(kind, ns, name),
         Labels = labels,
     };
+
+    private static V1PodTemplateSpec PodTemplate() => new() { Spec = new V1PodSpec { Containers = [Container()] } };
 
     private static V1IngressBackend Backend(string serviceName) => new()
     {

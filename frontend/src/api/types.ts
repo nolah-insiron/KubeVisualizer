@@ -5,6 +5,10 @@ export type KubeNodeType =
   | 'Namespace'
   | 'Deployment'
   | 'ReplicaSet'
+  | 'StatefulSet'
+  | 'DaemonSet'
+  | 'CronJob'
+  | 'Job'
   | 'Pod'
   | 'Service'
   | 'Ingress'
@@ -130,6 +134,77 @@ export interface ReplicaSetNodeData {
   availableReplicas: number
   ownerDeployment: string | null
   labels: Record<string, string>
+}
+
+export interface VolumeClaimTemplateInfo {
+  name: string
+  requestedStorage: string | null
+  storageClassName: string | null
+  accessModes: string[]
+  /** PVCs created from this template so far ({template}-{statefulset}-{ordinal}). */
+  claims: string[]
+}
+
+export interface StatefulSetNodeData {
+  namespace: string
+  desiredReplicas: number
+  readyReplicas: number
+  availableReplicas: number
+  updatedReplicas: number
+  serviceName: string | null
+  updateStrategy: string
+  podManagementPolicy: string
+  selector: Record<string, string>
+  images: string[]
+  volumeClaimTemplates: VolumeClaimTemplateInfo[]
+  labels: Record<string, string>
+  annotations: Record<string, string>
+}
+
+export interface DaemonSetNodeData {
+  namespace: string
+  desiredScheduled: number
+  currentScheduled: number
+  ready: number
+  available: number
+  upToDate: number
+  misscheduled: number
+  updateStrategy: string
+  selector: Record<string, string>
+  images: string[]
+  labels: Record<string, string>
+  annotations: Record<string, string>
+}
+
+export interface JobNodeData {
+  namespace: string
+  status: 'Complete' | 'Failed' | 'Suspended' | 'Running' | 'Pending'
+  /** null for a work-queue Job, which is done as soon as one pod succeeds. */
+  completions: number | null
+  parallelism: number
+  active: number
+  succeeded: number
+  failed: number
+  startTime: string | null
+  completionTime: string | null
+  ownerCronJob: string | null
+  images: string[]
+  labels: Record<string, string>
+  annotations: Record<string, string>
+}
+
+export interface CronJobNodeData {
+  namespace: string
+  schedule: string
+  timeZone: string | null
+  suspended: boolean
+  concurrencyPolicy: string
+  activeJobs: number
+  lastScheduleTime: string | null
+  lastSuccessfulTime: string | null
+  images: string[]
+  labels: Record<string, string>
+  annotations: Record<string, string>
 }
 
 export interface PodNodeData {

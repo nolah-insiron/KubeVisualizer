@@ -27,6 +27,10 @@ public class GraphBuilderTests
             K8s.Node("worker-1"),
             K8s.Deployment("web"),
             K8s.ReplicaSet("web-7d9"),
+            K8s.StatefulSet("db"),
+            K8s.DaemonSet("log-agent"),
+            K8s.CronJob("backup"),
+            K8s.Job("backup-29000000"),
             K8s.Pod("web-7d9-abcde"),
             K8s.Service("web"),
             K8s.Ingress("web"),
@@ -41,6 +45,10 @@ public class GraphBuilderTests
                 ["node/worker-1"] = "Node",
                 ["deployment/shop/web"] = "Deployment",
                 ["replicaset/shop/web-7d9"] = "ReplicaSet",
+                ["statefulset/shop/db"] = "StatefulSet",
+                ["daemonset/shop/log-agent"] = "DaemonSet",
+                ["cronjob/shop/backup"] = "CronJob",
+                ["job/shop/backup-29000000"] = "Job",
                 ["pod/shop/web-7d9-abcde"] = "Pod",
                 ["service/shop/web"] = "Service",
                 ["ingress/shop/web"] = "Ingress",
@@ -94,6 +102,94 @@ public class GraphBuilderTests
 
         Assert.Equal("web-new", Data<DeploymentNodeData>(graph, "deployment/shop/web").LatestReplicaSetName);
         Assert.Null(Data<DeploymentNodeData>(graph, "deployment/shop/api").LatestReplicaSetName);
+    }
+
+    [Fact]
+    public void Stateful_sets_daemon_sets_and_jobs_own_their_pods()
+    {
+        var statefulSet = K8s.StatefulSet("db");
+        var daemonSet = K8s.DaemonSet("log-agent");
+        var job = K8s.Job("migrate");
+        var graph = GraphBuilder.Build(K8s.Snapshot(
+            statefulSet,
+            daemonSet,
+            job,
+            K8s.Pod("db-0", owner: statefulSet),
+            K8s.Pod("db-1", owner: statefulSet),
+            K8s.Pod("log-agent-x7k2p", owner: daemonSet),
+            K8s.Pod("migrate-9zq4d", owner: job),
+            // Its StatefulSet is gone from the snapshot (e.g. deleted with --cascade=orphan).
+            K8s.Pod("orphan-0", owner: K8s.StatefulSet("orphan"))));
+
+        Assert.Equal(
+            [
+                new KubeEdge("daemonset/shop/log-agent", "pod/shop/log-agent-x7k2p", "owns"),
+                new KubeEdge("job/shop/migrate", "pod/shop/migrate-9zq4d", "owns"),
+                new KubeEdge("statefulset/shop/db", "pod/shop/db-0", "owns"),
+                new KubeEdge("statefulset/shop/db", "pod/shop/db-1", "owns"),
+            ],
+            Sorted(graph.Edges));
+    }
+
+    [Fact]
+    public void Cron_job_owns_its_jobs_which_own_their_pods()
+    {
+        var cronJob = K8s.CronJob("backup");
+        var scheduled = K8s.Job("backup-29000000", owner: cronJob);
+        var graph = GraphBuilder.Build(K8s.Snapshot(
+            cronJob,
+            scheduled,
+            K8s.Job("one-off"),
+            K8s.Pod("backup-29000000-abcde", owner: scheduled)));
+
+        Assert.Equal(
+            [
+                new KubeEdge("cronjob/shop/backup", "job/shop/backup-29000000", "owns"),
+                new KubeEdge("job/shop/backup-29000000", "pod/shop/backup-29000000-abcde", "owns"),
+            ],
+            Sorted(graph.Edges));
+        Assert.Equal("backup", Data<JobNodeData>(graph, "job/shop/backup-29000000").OwnerCronJob);
+        Assert.Null(Data<JobNodeData>(graph, "job/shop/one-off").OwnerCronJob);
+    }
+
+    /// <summary>
+    /// A StatefulSet's pods mount the PVCs created from its volumeClaimTemplates like any
+    /// other claim, so the chain StatefulSet -> Pod -> PVC needs no edge of its own. The
+    /// set also lists the claims per template - including one whose pod is gone after a
+    /// scale-down, which nothing else in the graph would explain.
+    /// </summary>
+    [Fact]
+    public void Stateful_set_pods_mount_the_claims_created_from_its_templates()
+    {
+        var statefulSet = K8s.StatefulSet("db", replicas: 1, claimTemplates: "data");
+        var graph = GraphBuilder.Build(K8s.Snapshot(
+            statefulSet,
+            K8s.Pvc("data-db-0"),
+            K8s.Pvc("data-db-1"),
+            // Not this set's claims: another set's, another template's, another namespace's.
+            K8s.Pvc("data-db-replica-0"),
+            K8s.Pvc("data-db-old"),
+            K8s.Pvc("wal-db-0"),
+            K8s.Pvc("data-db-2", ns: "other"),
+            K8s.Pod("db-0", owner: statefulSet, spec: new V1PodSpec
+            {
+                Containers = [K8s.Container()],
+                Volumes = [new V1Volume { Name = "data", PersistentVolumeClaim = new V1PersistentVolumeClaimVolumeSource { ClaimName = "data-db-0" } }],
+            })));
+
+        Assert.Equal(
+            [
+                new KubeEdge("pod/shop/db-0", "persistentvolumeclaim/shop/data-db-0", "mounts"),
+                new KubeEdge("statefulset/shop/db", "pod/shop/db-0", "owns"),
+            ],
+            Sorted(graph.Edges));
+
+        var template = Assert.Single(Data<StatefulSetNodeData>(graph, "statefulset/shop/db").VolumeClaimTemplates);
+        Assert.Equal("data", template.Name);
+        Assert.Equal("1Gi", template.RequestedStorage);
+        Assert.Equal("local-path", template.StorageClassName);
+        Assert.Equal(["ReadWriteOnce"], template.AccessModes);
+        Assert.Equal(["data-db-0", "data-db-1"], template.Claims);
     }
 
     // ---- Scheduling ----
@@ -330,6 +426,10 @@ public class GraphBuilderTests
             K8s.Node(name),
             K8s.Deployment(name),
             K8s.ReplicaSet(name),
+            K8s.StatefulSet(name),
+            K8s.DaemonSet(name),
+            K8s.CronJob(name),
+            K8s.Job(name),
             K8s.Pod(name, spec: new V1PodSpec
             {
                 Containers = [K8s.Container()],
@@ -350,8 +450,8 @@ public class GraphBuilderTests
             K8s.Secret(name),
             K8s.Pvc(name)));
 
-        // 11 objects + 3 synthetic Volume nodes.
-        Assert.Equal(14, graph.Nodes.Count);
+        // 15 objects + 3 synthetic Volume nodes.
+        Assert.Equal(18, graph.Nodes.Count);
         Assert.Equal(graph.Nodes.Count, graph.Nodes.Select(n => n.Id).Distinct().Count());
     }
 
@@ -569,6 +669,110 @@ public class GraphBuilderTests
         Assert.False(worker.Ready);
         // Nodes without a role label are plain workers.
         Assert.Equal(["worker"], worker.Roles);
+    }
+
+    [Fact]
+    public void Stateful_set_and_daemon_set_nodes_report_their_rollout_state()
+    {
+        var statefulSet = K8s.StatefulSet("db", replicas: 3);
+        statefulSet.Status = new V1StatefulSetStatus { Replicas = 3, ReadyReplicas = 2, AvailableReplicas = 2, UpdatedReplicas = 3 };
+        var daemonSet = K8s.DaemonSet("log-agent");
+        daemonSet.Status = new V1DaemonSetStatus
+        {
+            DesiredNumberScheduled = 4,
+            CurrentNumberScheduled = 4,
+            NumberReady = 3,
+            NumberAvailable = 3,
+            UpdatedNumberScheduled = 2,
+            NumberMisscheduled = 1,
+        };
+
+        var graph = GraphBuilder.Build(K8s.Snapshot(statefulSet, daemonSet));
+
+        var sts = Data<StatefulSetNodeData>(graph, "statefulset/shop/db");
+        Assert.Equal((3, 2, 2, 3), (sts.DesiredReplicas, sts.ReadyReplicas, sts.AvailableReplicas, sts.UpdatedReplicas));
+        Assert.Equal("db", sts.ServiceName);
+        Assert.Equal("RollingUpdate", sts.UpdateStrategy);
+        Assert.Equal("OrderedReady", sts.PodManagementPolicy);
+        Assert.Equal(["nginx:1.29"], sts.Images);
+        Assert.Empty(sts.VolumeClaimTemplates);
+
+        var ds = Data<DaemonSetNodeData>(graph, "daemonset/shop/log-agent");
+        Assert.Equal(
+            (4, 4, 3, 3, 2, 1),
+            (ds.DesiredScheduled, ds.CurrentScheduled, ds.Ready, ds.Available, ds.UpToDate, ds.Misscheduled));
+        Assert.Equal(new Dictionary<string, string> { ["app"] = "log-agent" }, ds.Selector);
+    }
+
+    [Fact]
+    public void Job_status_follows_its_conditions_then_its_active_pods()
+    {
+        static V1Job WithCondition(string name, string type) => With(name, j =>
+            j.Status = new V1JobStatus { Conditions = [new V1JobCondition { Type = type, Status = "True" }], Succeeded = 1 });
+        static V1Job With(string name, Action<V1Job> configure)
+        {
+            var job = K8s.Job(name);
+            configure(job);
+            return job;
+        }
+
+        var graph = GraphBuilder.Build(K8s.Snapshot(
+            WithCondition("done", "Complete"),
+            WithCondition("broken", "Failed"),
+            With("paused", j => j.Spec.Suspend = true),
+            With("working", j => j.Status = new V1JobStatus { Active = 2, Failed = 1 }),
+            // A condition that is present but not True does not count.
+            With("retrying", j => j.Status = new V1JobStatus
+            {
+                Active = 1,
+                Conditions = [new V1JobCondition { Type = "Failed", Status = "False" }],
+            }),
+            K8s.Job("new")));
+
+        string Status(string name) => Data<JobNodeData>(graph, $"job/shop/{name}").Status;
+        Assert.Equal("Complete", Status("done"));
+        Assert.Equal("Failed", Status("broken"));
+        Assert.Equal("Suspended", Status("paused"));
+        Assert.Equal("Running", Status("working"));
+        Assert.Equal("Running", Status("retrying"));
+        Assert.Equal("Pending", Status("new"));
+
+        var working = Data<JobNodeData>(graph, "job/shop/working");
+        Assert.Equal((2, 0, 1), (working.Active, working.Succeeded, working.Failed));
+        Assert.Null(working.Completions);
+        Assert.Equal(1, working.Parallelism);
+    }
+
+    [Fact]
+    public void Cron_job_node_reports_its_schedule_and_last_runs()
+    {
+        var lastRun = new DateTime(2026, 12, 16, 3, 0, 0, DateTimeKind.Utc);
+        var cronJob = K8s.CronJob("backup", schedule: "0 3 * * *");
+        cronJob.Spec.Suspend = true;
+        cronJob.Spec.ConcurrencyPolicy = "Forbid";
+        cronJob.Status = new V1CronJobStatus
+        {
+            Active = [new V1ObjectReference { Name = "backup-29000000" }],
+            LastScheduleTime = lastRun,
+        };
+
+        var graph = GraphBuilder.Build(K8s.Snapshot(cronJob, K8s.CronJob("report")));
+
+        var backup = Data<CronJobNodeData>(graph, "cronjob/shop/backup");
+        Assert.Equal("0 3 * * *", backup.Schedule);
+        Assert.True(backup.Suspended);
+        Assert.Equal("Forbid", backup.ConcurrencyPolicy);
+        Assert.Equal(1, backup.ActiveJobs);
+        Assert.Equal(lastRun, backup.LastScheduleTime);
+        Assert.Null(backup.LastSuccessfulTime);
+        Assert.Equal(["nginx:1.29"], backup.Images);
+
+        // Never ran yet: the API server's defaults apply.
+        var report = Data<CronJobNodeData>(graph, "cronjob/shop/report");
+        Assert.False(report.Suspended);
+        Assert.Equal("Allow", report.ConcurrencyPolicy);
+        Assert.Equal(0, report.ActiveJobs);
+        Assert.Null(report.LastScheduleTime);
     }
 
     private static T Data<T>(KubeGraph graph, string nodeId) =>

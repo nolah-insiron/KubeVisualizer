@@ -33,6 +33,10 @@
   --color-k8s-namespace: oklch(0.75 0.03 260);
   --color-k8s-deployment: oklch(0.72 0.15 250);
   --color-k8s-replicaset: oklch(0.72 0.1 250);
+  --color-k8s-statefulset: oklch(0.72 0.15 285);
+  --color-k8s-daemonset: oklch(0.74 0.12 225);
+  --color-k8s-cronjob: oklch(0.74 0.13 140);
+  --color-k8s-job: oklch(0.8 0.15 125);
   --color-k8s-pod: oklch(0.75 0.15 165);
   --color-k8s-service: oklch(0.78 0.15 200);
   --color-k8s-ingress: oklch(0.78 0.16 300);

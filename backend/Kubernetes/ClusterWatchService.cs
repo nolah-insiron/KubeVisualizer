@@ -61,6 +61,26 @@ public class ClusterWatchService(
                 (rv, onError, ct) => client.AppsV1.WatchListReplicaSetForAllNamespacesAsync(
                     allowWatchBookmarks: true, resourceVersion: rv, onError: onError, cancellationToken: ct),
                 stoppingToken),
+            Informer("StatefulSet", snapshot.StatefulSets,
+                ct => client.AppsV1.ListStatefulSetForAllNamespacesAsync(cancellationToken: ct),
+                (rv, onError, ct) => client.AppsV1.WatchListStatefulSetForAllNamespacesAsync(
+                    allowWatchBookmarks: true, resourceVersion: rv, onError: onError, cancellationToken: ct),
+                stoppingToken),
+            Informer("DaemonSet", snapshot.DaemonSets,
+                ct => client.AppsV1.ListDaemonSetForAllNamespacesAsync(cancellationToken: ct),
+                (rv, onError, ct) => client.AppsV1.WatchListDaemonSetForAllNamespacesAsync(
+                    allowWatchBookmarks: true, resourceVersion: rv, onError: onError, cancellationToken: ct),
+                stoppingToken),
+            Informer("CronJob", snapshot.CronJobs,
+                ct => client.BatchV1.ListCronJobForAllNamespacesAsync(cancellationToken: ct),
+                (rv, onError, ct) => client.BatchV1.WatchListCronJobForAllNamespacesAsync(
+                    allowWatchBookmarks: true, resourceVersion: rv, onError: onError, cancellationToken: ct),
+                stoppingToken),
+            Informer("Job", snapshot.Jobs,
+                ct => client.BatchV1.ListJobForAllNamespacesAsync(cancellationToken: ct),
+                (rv, onError, ct) => client.BatchV1.WatchListJobForAllNamespacesAsync(
+                    allowWatchBookmarks: true, resourceVersion: rv, onError: onError, cancellationToken: ct),
+                stoppingToken),
             Informer("Pod", snapshot.Pods,
                 ct => client.CoreV1.ListPodForAllNamespacesAsync(cancellationToken: ct),
                 (rv, onError, ct) => client.CoreV1.WatchListPodForAllNamespacesAsync(

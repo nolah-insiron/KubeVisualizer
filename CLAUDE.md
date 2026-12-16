@@ -104,8 +104,9 @@ public record KubeNode(string Id, string Type, string Name, object Data);
 public record KubeEdge(string Source, string Target, string Relation, object? Data = null);
 ```
 
-`Type` is one of `Namespace`/`Deployment`/`ReplicaSet`/`Pod`/`Service`/`Ingress`/
-`ConfigMap`/`Secret`/`Node`/`Volume` and selects both the frontend's React Flow node
+`Type` is one of `Namespace`/`Deployment`/`ReplicaSet`/`StatefulSet`/`DaemonSet`/
+`CronJob`/`Job`/`Pod`/`Service`/`Ingress`/`ConfigMap`/`Secret`/`Node`/`Volume`/
+`PersistentVolumeClaim` and selects both the frontend's React Flow node
 component and which typed record in `backend/Models/NodeData/` fills `Data`. `Id` is
 a stable, human-readable key (`{kind}/{namespace}/{name}`, `{kind}/{name}` for
 cluster-scoped kinds, `volume/{namespace}/{pod}/{volume}` for a pod's synthetic
@@ -147,7 +148,8 @@ across graph rebuilds. `Relation` on an edge is one of `owns`/`selects`/`routes`
      (reference equality on those nested collections) would treat every node as
      "changed" on every tick. It compares `JsonSerializer.Serialize()` output instead.
 4. `Graph/RelationshipResolver.cs` holds the pure matching logic (owner-reference
-   lookup, label-selector matching, config/secret/volume reference scanning, named
+   lookup by UID - Deployment → ReplicaSet → Pod, StatefulSet/DaemonSet/Job → Pod,
+   CronJob → Job; a StatefulSet's template-created PVCs by name; label-selector matching, config/secret/volume reference scanning, named
    `targetPort` resolution against container ports) that `GraphBuilder` calls into
    when constructing edges.
 5. `Graph/GraphCache.cs` holds the latest built graph so REST reads
@@ -221,8 +223,14 @@ a status re-check, and leaving the authenticated state resets the graph store.
    `NodeShell`; `nodes/index.ts`'s `nodeTypes` map and `nodes/resourceMeta.tsx`'s
    icon/color table are keyed by the same `KubeNode.Type` strings as the backend.
    `panels/` mirrors this 1:1 for the details panel (`DetailsPanel.tsx` switches on
-   type). Adding a resource kind means touching both backend `NodeData` + `Endpoints`
-   and both the matching `nodes/*Node.tsx` + `panels/*Details.tsx` on the frontend.
+   type). Adding a resource kind means, on the backend: `ClusterSnapshot`, an informer
+   in `ClusterWatchService`, a `NodeData` record, `GraphBuilder`, the ClusterRole
+   (`k8s/base/clusterrole.yaml` - a kind the ServiceAccount cannot list blocks the
+   initial graph for good) and the `K8s` test factories; on the frontend: `api/types.ts`,
+   `nodes/*Node.tsx` + `nodes/index.ts`, `panels/*Details.tsx` + `DetailsPanel.tsx`,
+   `resourceMeta.tsx`, a `--color-k8s-*` accent in `index.css`, `uiStore.ts` (filter +
+   default visibility) and `layout.ts` (width + height estimate). The `Record<KubeNodeType, …>`
+   maps make `tsc` flag whichever of those is missing.
 
 ### Path aliases & dev proxy
 
