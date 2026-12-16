@@ -1,11 +1,11 @@
-import type { NodeProps } from 'reactflow'
+import type { KubeNodeProps } from './shared/kubeNodeProps'
 import type { IngressNodeData } from '@/api/types'
 import { RESOURCE_META } from './resourceMeta'
 import { NodeShell, FieldRow } from './shared/NodeShell'
 
 type IngressFlowData = IngressNodeData & { label: string; dimmed?: boolean }
 
-export function IngressNode({ data, selected }: NodeProps<IngressFlowData>) {
+export function IngressNode({ data, selected }: KubeNodeProps<IngressFlowData>) {
   const meta = RESOURCE_META.Ingress
   const firstRule = data.rules[0]
 

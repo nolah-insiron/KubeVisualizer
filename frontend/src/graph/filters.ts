@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import type { Edge, Node } from 'reactflow'
+import type { KubeFlowEdge as Edge, KubeFlowNode as Node } from './flowTypes'
 import { useGraphStore } from './graphStore'
 import { useUiStore } from './uiStore'
 import type { KubeNodeType } from '@/api/types'

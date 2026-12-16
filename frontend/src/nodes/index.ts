@@ -1,4 +1,4 @@
-import type { NodeTypes } from 'reactflow'
+import type { NodeTypes } from '@xyflow/react'
 import { NamespaceGroupNode } from './NamespaceGroupNode'
 import { DeploymentNode } from './DeploymentNode'
 import { ReplicaSetNode } from './ReplicaSetNode'

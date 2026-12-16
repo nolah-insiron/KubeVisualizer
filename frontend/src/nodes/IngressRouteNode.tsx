@@ -1,4 +1,4 @@
-import type { NodeProps } from 'reactflow'
+import type { KubeNodeProps } from './shared/kubeNodeProps'
 import type { IngressRouteNodeData } from '@/api/types'
 import { RESOURCE_META } from './resourceMeta'
 import { NodeShell } from './shared/NodeShell'
@@ -6,7 +6,7 @@ import { RouteRule } from './shared/RouteRule'
 
 type IngressRouteFlowData = IngressRouteNodeData & { label: string; dimmed?: boolean }
 
-export function IngressRouteNode({ data, selected }: NodeProps<IngressRouteFlowData>) {
+export function IngressRouteNode({ data, selected }: KubeNodeProps<IngressRouteFlowData>) {
   const meta = RESOURCE_META.IngressRoute
   return (
     <NodeShell

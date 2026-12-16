@@ -1,4 +1,4 @@
-import type { NodeProps } from 'reactflow'
+import type { KubeNodeProps } from './shared/kubeNodeProps'
 import type { HttpRouteNodeData } from '@/api/types'
 import { RESOURCE_META } from './resourceMeta'
 import { NodeShell } from './shared/NodeShell'
@@ -6,7 +6,7 @@ import { RouteRule } from './shared/RouteRule'
 
 type HttpRouteFlowData = HttpRouteNodeData & { label: string; dimmed?: boolean }
 
-export function HttpRouteNode({ data, selected }: NodeProps<HttpRouteFlowData>) {
+export function HttpRouteNode({ data, selected }: KubeNodeProps<HttpRouteFlowData>) {
   const meta = RESOURCE_META.HTTPRoute
   return (
     <NodeShell

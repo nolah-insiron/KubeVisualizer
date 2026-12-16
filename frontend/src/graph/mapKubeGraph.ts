@@ -1,4 +1,4 @@
-import type { Edge, Node } from 'reactflow'
+import type { KubeFlowEdge as Edge, KubeFlowNode as Node } from './flowTypes'
 import type { KubeEdge, KubeGraph, KubeNode } from '@/api/types'
 import { edgeStyleFor } from '@/edges/edgeStyles'
 import { isClusterScoped } from './clusterScoped'

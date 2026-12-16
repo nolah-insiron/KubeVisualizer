@@ -1,6 +1,5 @@
 import { useEffect } from 'react'
-import ReactFlow, { Background, Controls, MiniMap, ReactFlowProvider } from 'reactflow'
-import 'reactflow/dist/style.css'
+import { ReactFlow, Background, Controls, MiniMap, ReactFlowProvider } from '@xyflow/react'
 import { useGraphStore } from '@/graph/graphStore'
 import { useClusterGraph } from '@/graph/useClusterGraph'
 import { useVisibleGraph } from '@/graph/filters'
@@ -41,8 +40,9 @@ function GraphCanvas() {
         onNodeClick={(_, node) => setSelectedNodeId(node.id)}
         onPaneClick={() => setSelectedNodeId(null)}
         fitView
+        forceColorMode="dark"
         minZoom={0.05}
-        proOptions={{ hideAttribution: true }}
+        attributionPosition="bottom-center"
       >
         <Background gap={24} color="var(--color-border)" />
         <Controls className="!border !border-border !bg-card !shadow-lg [&>button]:!border-border [&>button]:!bg-card [&>button]:!text-foreground" />

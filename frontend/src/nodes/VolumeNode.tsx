@@ -1,11 +1,11 @@
-import type { NodeProps } from 'reactflow'
+import type { KubeNodeProps } from './shared/kubeNodeProps'
 import type { VolumeNodeData } from '@/api/types'
 import { RESOURCE_META } from './resourceMeta'
 import { NodeShell } from './shared/NodeShell'
 
 type VolumeFlowData = VolumeNodeData & { label: string; dimmed?: boolean }
 
-export function VolumeNode({ data, selected }: NodeProps<VolumeFlowData>) {
+export function VolumeNode({ data, selected }: KubeNodeProps<VolumeFlowData>) {
   const meta = RESOURCE_META.Volume
   return (
     <NodeShell

@@ -1,10 +1,10 @@
-import type { NodeProps } from 'reactflow'
+import type { KubeNodeProps } from './shared/kubeNodeProps'
 import type { NamespaceNodeData } from '@/api/types'
 import { RESOURCE_META } from './resourceMeta'
 
 type NamespaceFlowData = NamespaceNodeData & { label: string; dimmed?: boolean }
 
-export function NamespaceGroupNode({ data, selected }: NodeProps<NamespaceFlowData>) {
+export function NamespaceGroupNode({ data, selected }: KubeNodeProps<NamespaceFlowData>) {
   const meta = RESOURCE_META.Namespace
   return (
     <div

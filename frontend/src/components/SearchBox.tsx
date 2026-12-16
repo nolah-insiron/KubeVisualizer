@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Search } from 'lucide-react'
-import { useReactFlow } from 'reactflow'
+import { useReactFlow } from '@xyflow/react'
 import {
   Command,
   CommandDialog,
@@ -28,8 +28,8 @@ export function SearchBox() {
   function selectNode(id: string) {
     const node = nodes.find((n) => n.id === id)
     if (!node) return
-    const width = (node.width as number) ?? 240
-    const height = (node.height as number) ?? 120
+    const width = node.measured?.width ?? 240
+    const height = node.measured?.height ?? 120
     setCenter(node.position.x + width / 2, node.position.y + height / 2, {
       zoom: Math.max(getZoom(), 1),
       duration: 500,

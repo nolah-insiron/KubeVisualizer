@@ -1,6 +1,6 @@
 import type { EdgeRelation } from '@/api/types'
-import type { Edge } from 'reactflow'
-import { MarkerType } from 'reactflow'
+import type { Edge } from '@xyflow/react'
+import { MarkerType } from '@xyflow/react'
 
 const RELATION_LABEL: Record<EdgeRelation, string> = {
   owns: 'owns',
@@ -12,7 +12,7 @@ const RELATION_LABEL: Record<EdgeRelation, string> = {
   'scheduled-on': 'scheduled on',
 }
 
-export function edgeStyleFor(relation: EdgeRelation): Partial<Edge> {
+export function edgeStyleFor(relation: EdgeRelation): Pick<Edge, 'style' | 'animated' | 'markerEnd' | 'label'> {
   const marker = { type: MarkerType.ArrowClosed, width: 16, height: 16 }
   switch (relation) {
     case 'owns':

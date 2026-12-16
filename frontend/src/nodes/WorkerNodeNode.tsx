@@ -1,4 +1,5 @@
-import { Position, type NodeProps } from 'reactflow'
+import { Position } from '@xyflow/react'
+import type { KubeNodeProps } from './shared/kubeNodeProps'
 import type { WorkerNodeData } from '@/api/types'
 import { RESOURCE_META } from './resourceMeta'
 import { NodeShell, FieldRow } from './shared/NodeShell'
@@ -6,7 +7,7 @@ import { StatusBadge } from './shared/StatusBadge'
 
 type WorkerNodeFlowData = WorkerNodeData & { label: string; dimmed?: boolean }
 
-export function WorkerNodeNode({ data, selected }: NodeProps<WorkerNodeFlowData>) {
+export function WorkerNodeNode({ data, selected }: KubeNodeProps<WorkerNodeFlowData>) {
   const meta = RESOURCE_META.Node
   return (
     <NodeShell

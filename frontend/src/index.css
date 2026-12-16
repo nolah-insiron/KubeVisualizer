@@ -1,4 +1,9 @@
+/* React Flow ships its styles in the "xyflow" layer. It has to sit between Tailwind's
+   base and utilities, so utility classes on canvas elements still win. */
+@layer theme, base, xyflow, components, utilities;
+
 @import "tailwindcss";
+@import "@xyflow/react/style.css";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
@@ -118,4 +123,9 @@ body {
 #root {
   height: 100vh;
   width: 100vw;
+}
+
+/* The canvas keeps the app's own background instead of React Flow's dark default. */
+.react-flow {
+  --xy-background-color: var(--background);
 }

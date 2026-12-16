@@ -1,11 +1,11 @@
-import type { NodeProps } from 'reactflow'
+import type { KubeNodeProps } from './shared/kubeNodeProps'
 import type { ConfigMapNodeData } from '@/api/types'
 import { RESOURCE_META } from './resourceMeta'
 import { NodeShell } from './shared/NodeShell'
 
 type ConfigMapFlowData = ConfigMapNodeData & { label: string; dimmed?: boolean }
 
-export function ConfigMapNode({ data, selected }: NodeProps<ConfigMapFlowData>) {
+export function ConfigMapNode({ data, selected }: KubeNodeProps<ConfigMapFlowData>) {
   const meta = RESOURCE_META.ConfigMap
   return (
     <NodeShell

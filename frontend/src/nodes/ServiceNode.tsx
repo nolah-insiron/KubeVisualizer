@@ -1,11 +1,11 @@
-import type { NodeProps } from 'reactflow'
+import type { KubeNodeProps } from './shared/kubeNodeProps'
 import type { ServiceNodeData } from '@/api/types'
 import { RESOURCE_META } from './resourceMeta'
 import { NodeShell, FieldRow } from './shared/NodeShell'
 
 type ServiceFlowData = ServiceNodeData & { label: string; dimmed?: boolean }
 
-export function ServiceNode({ data, selected }: NodeProps<ServiceFlowData>) {
+export function ServiceNode({ data, selected }: KubeNodeProps<ServiceFlowData>) {
   const meta = RESOURCE_META.Service
   const selectorText = Object.entries(data.selector)
     .map(([k, v]) => `${k}=${v}`)
