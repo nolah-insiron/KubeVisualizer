@@ -14,6 +14,10 @@ public class ClusterSnapshot
     public ConcurrentDictionary<string, V1Node> Nodes { get; } = new();
     public ConcurrentDictionary<string, V1Deployment> Deployments { get; } = new();
     public ConcurrentDictionary<string, V1ReplicaSet> ReplicaSets { get; } = new();
+    public ConcurrentDictionary<string, V1StatefulSet> StatefulSets { get; } = new();
+    public ConcurrentDictionary<string, V1DaemonSet> DaemonSets { get; } = new();
+    public ConcurrentDictionary<string, V1CronJob> CronJobs { get; } = new();
+    public ConcurrentDictionary<string, V1Job> Jobs { get; } = new();
     public ConcurrentDictionary<string, V1Pod> Pods { get; } = new();
     public ConcurrentDictionary<string, V1Service> Services { get; } = new();
     public ConcurrentDictionary<string, V1Ingress> Ingresses { get; } = new();
@@ -27,6 +31,10 @@ public class ClusterSnapshot
         nodes = Nodes.Count,
         deployments = Deployments.Count,
         replicaSets = ReplicaSets.Count,
+        statefulSets = StatefulSets.Count,
+        daemonSets = DaemonSets.Count,
+        cronJobs = CronJobs.Count,
+        jobs = Jobs.Count,
         pods = Pods.Count,
         services = Services.Count,
         ingresses = Ingresses.Count,

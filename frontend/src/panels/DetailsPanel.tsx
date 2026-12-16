@@ -6,6 +6,10 @@ import type { KubeNodeType } from '@/api/types'
 import { NamespaceDetails } from './NamespaceDetails'
 import { DeploymentDetails } from './DeploymentDetails'
 import { ReplicaSetDetails } from './ReplicaSetDetails'
+import { StatefulSetDetails } from './StatefulSetDetails'
+import { DaemonSetDetails } from './DaemonSetDetails'
+import { CronJobDetails } from './CronJobDetails'
+import { JobDetails } from './JobDetails'
 import { PodDetails } from './PodDetails'
 import { ServiceDetails } from './ServiceDetails'
 import { IngressDetails } from './IngressDetails'
@@ -19,6 +23,10 @@ const DETAIL_COMPONENTS: Record<KubeNodeType, React.ComponentType<{ data: unknow
   Namespace: NamespaceDetails,
   Deployment: DeploymentDetails,
   ReplicaSet: ReplicaSetDetails,
+  StatefulSet: StatefulSetDetails,
+  DaemonSet: DaemonSetDetails,
+  CronJob: CronJobDetails,
+  Job: JobDetails,
   Pod: PodDetails,
   Service: ServiceDetails,
   Ingress: IngressDetails,

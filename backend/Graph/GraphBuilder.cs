@@ -19,6 +19,10 @@ public static class GraphBuilder
         var workerNodes = snapshot.Nodes.Values.ToList();
         var deployments = snapshot.Deployments.Values.ToList();
         var replicaSets = snapshot.ReplicaSets.Values.ToList();
+        var statefulSets = snapshot.StatefulSets.Values.ToList();
+        var daemonSets = snapshot.DaemonSets.Values.ToList();
+        var cronJobs = snapshot.CronJobs.Values.ToList();
+        var jobs = snapshot.Jobs.Values.ToList();
         var pods = snapshot.Pods.Values.ToList();
         var services = snapshot.Services.Values.ToList();
         var ingresses = snapshot.Ingresses.Values.ToList();
@@ -32,6 +36,18 @@ public static class GraphBuilder
         foreach (var cm in configMaps) nodes.Add(BuildConfigMapNode(cm));
         foreach (var s in secrets) nodes.Add(BuildSecretNode(s));
         foreach (var pvc in pvcs) nodes.Add(BuildPersistentVolumeClaimNode(pvc));
+        foreach (var sts in statefulSets) nodes.Add(BuildStatefulSetNode(sts, pvcs));
+        foreach (var ds in daemonSets) nodes.Add(BuildDaemonSetNode(ds));
+        foreach (var cronJob in cronJobs) nodes.Add(BuildCronJobNode(cronJob));
+
+        foreach (var job in jobs)
+        {
+            var owner = RelationshipResolver.FindOwner(job, cronJobs);
+            nodes.Add(BuildJobNode(job, owner));
+
+            if (owner is not null)
+                edges.Add(new KubeEdge(Id("cronjob", owner.Metadata), Id("job", job.Metadata), "owns"));
+        }
 
         foreach (var deployment in deployments)
         {
@@ -61,14 +77,15 @@ public static class GraphBuilder
         {
             nodes.Add(BuildPodNode(pod));
 
-            var owner = RelationshipResolver.FindOwner(pod, replicaSets);
-            if (owner is not null)
-            {
-                edges.Add(new KubeEdge(
-                    IdBuilder.Namespaced("replicaset", owner.Metadata.NamespaceProperty, owner.Metadata.Name),
-                    IdBuilder.Namespaced("pod", pod.Metadata.NamespaceProperty, pod.Metadata.Name),
-                    "owns"));
-            }
+            // A pod has at most one controller, so the first kind that claims it wins.
+            var ownerId =
+                RelationshipResolver.FindOwner(pod, replicaSets) is { } rsOwner ? Id("replicaset", rsOwner.Metadata)
+                : RelationshipResolver.FindOwner(pod, statefulSets) is { } stsOwner ? Id("statefulset", stsOwner.Metadata)
+                : RelationshipResolver.FindOwner(pod, daemonSets) is { } dsOwner ? Id("daemonset", dsOwner.Metadata)
+                : RelationshipResolver.FindOwner(pod, jobs) is { } jobOwner ? Id("job", jobOwner.Metadata)
+                : null;
+            if (ownerId is not null)
+                edges.Add(new KubeEdge(ownerId, Id("pod", pod.Metadata), "owns"));
 
             if (pod.Spec.NodeName is { } nodeName && workerNodes.Any(n => n.Metadata.Name == nodeName))
             {
@@ -241,6 +258,108 @@ public static class GraphBuilder
             owner?.Metadata.Name,
             Labels(rs.Metadata)));
 
+    private static KubeNode BuildStatefulSetNode(V1StatefulSet sts, IReadOnlyList<V1PersistentVolumeClaim> pvcs)
+    {
+        var claimTemplates = (sts.Spec.VolumeClaimTemplates ?? new List<V1PersistentVolumeClaim>())
+            .Select(t => new VolumeClaimTemplateInfo(
+                t.Metadata.Name,
+                StorageRequest(t.Spec),
+                t.Spec?.StorageClassName,
+                (t.Spec?.AccessModes ?? new List<string>()).ToList(),
+                RelationshipResolver.FindTemplateClaims(sts, t.Metadata.Name, pvcs)
+                    .Select(c => c.Metadata.Name)
+                    .Order(StringComparer.Ordinal)
+                    .ToList()))
+            .ToList();
+
+        return new KubeNode(
+            Id("statefulset", sts.Metadata),
+            "StatefulSet",
+            sts.Metadata.Name,
+            new StatefulSetNodeData(
+                sts.Metadata.NamespaceProperty,
+                sts.Spec.Replicas ?? 1,
+                sts.Status?.ReadyReplicas ?? 0,
+                sts.Status?.AvailableReplicas ?? 0,
+                sts.Status?.UpdatedReplicas ?? 0,
+                sts.Spec.ServiceName,
+                sts.Spec.UpdateStrategy?.Type ?? "RollingUpdate",
+                sts.Spec.PodManagementPolicy ?? "OrderedReady",
+                MatchLabels(sts.Spec.Selector),
+                Images(sts.Spec.Template),
+                claimTemplates,
+                Labels(sts.Metadata),
+                Annotations(sts.Metadata)));
+    }
+
+    private static KubeNode BuildDaemonSetNode(V1DaemonSet ds) => new(
+        Id("daemonset", ds.Metadata),
+        "DaemonSet",
+        ds.Metadata.Name,
+        new DaemonSetNodeData(
+            ds.Metadata.NamespaceProperty,
+            ds.Status?.DesiredNumberScheduled ?? 0,
+            ds.Status?.CurrentNumberScheduled ?? 0,
+            ds.Status?.NumberReady ?? 0,
+            ds.Status?.NumberAvailable ?? 0,
+            ds.Status?.UpdatedNumberScheduled ?? 0,
+            ds.Status?.NumberMisscheduled ?? 0,
+            ds.Spec.UpdateStrategy?.Type ?? "RollingUpdate",
+            MatchLabels(ds.Spec.Selector),
+            Images(ds.Spec.Template),
+            Labels(ds.Metadata),
+            Annotations(ds.Metadata)));
+
+    private static KubeNode BuildJobNode(V1Job job, V1CronJob? owner)
+    {
+        bool Is(string conditionType) =>
+            job.Status?.Conditions?.Any(c => c.Type == conditionType && c.Status == "True") ?? false;
+
+        var active = job.Status?.Active ?? 0;
+        var status =
+            Is("Complete") ? "Complete"
+            : Is("Failed") ? "Failed"
+            : job.Spec.Suspend == true ? "Suspended"
+            : active > 0 ? "Running"
+            : "Pending";
+
+        return new KubeNode(
+            Id("job", job.Metadata),
+            "Job",
+            job.Metadata.Name,
+            new JobNodeData(
+                job.Metadata.NamespaceProperty,
+                status,
+                job.Spec.Completions,
+                job.Spec.Parallelism ?? 1,
+                active,
+                job.Status?.Succeeded ?? 0,
+                job.Status?.Failed ?? 0,
+                job.Status?.StartTime,
+                job.Status?.CompletionTime,
+                owner?.Metadata.Name,
+                Images(job.Spec.Template),
+                Labels(job.Metadata),
+                Annotations(job.Metadata)));
+    }
+
+    private static KubeNode BuildCronJobNode(V1CronJob cronJob) => new(
+        Id("cronjob", cronJob.Metadata),
+        "CronJob",
+        cronJob.Metadata.Name,
+        new CronJobNodeData(
+            cronJob.Metadata.NamespaceProperty,
+            cronJob.Spec.Schedule,
+            cronJob.Spec.TimeZone,
+            cronJob.Spec.Suspend ?? false,
+            cronJob.Spec.ConcurrencyPolicy ?? "Allow",
+            cronJob.Status?.Active?.Count ?? 0,
+            cronJob.Status?.LastScheduleTime,
+            cronJob.Status?.LastSuccessfulTime,
+            Images(cronJob.Spec.JobTemplate?.Spec?.Template),
+            Labels(cronJob.Metadata),
+            Annotations(cronJob.Metadata)));
+
     private static KubeNode BuildPodNode(V1Pod pod)
     {
         var containerStatuses = pod.Status?.ContainerStatuses ?? new List<V1ContainerStatus>();
@@ -353,8 +472,7 @@ public static class GraphBuilder
 
     private static KubeNode BuildPersistentVolumeClaimNode(V1PersistentVolumeClaim pvc)
     {
-        var requests = pvc.Spec.Resources?.Requests;
-        var requested = requests is not null && requests.TryGetValue("storage", out var r) ? r.ToString() : null;
+        var requested = StorageRequest(pvc.Spec);
         var capacityDict = pvc.Status?.Capacity;
         var capacity = capacityDict is not null && capacityDict.TryGetValue("storage", out var c) ? c.ToString() : null;
 
@@ -372,6 +490,20 @@ public static class GraphBuilder
                 pvc.Spec.VolumeName,
                 Labels(pvc.Metadata)));
     }
+
+    private static string Id(string kind, V1ObjectMeta meta) =>
+        IdBuilder.Namespaced(kind, meta.NamespaceProperty, meta.Name);
+
+    private static string? StorageRequest(V1PersistentVolumeClaimSpec? spec) =>
+        spec?.Resources?.Requests is { } requests && requests.TryGetValue("storage", out var quantity)
+            ? quantity.ToString()
+            : null;
+
+    private static IReadOnlyDictionary<string, string> MatchLabels(V1LabelSelector? selector) =>
+        (IReadOnlyDictionary<string, string>?)selector?.MatchLabels ?? new Dictionary<string, string>();
+
+    private static IReadOnlyList<string> Images(V1PodTemplateSpec? template) =>
+        (template?.Spec?.Containers ?? new List<V1Container>()).Select(c => c.Image).Distinct().ToList();
 
     private static IReadOnlyDictionary<string, string> Labels(V1ObjectMeta meta) =>
         (IReadOnlyDictionary<string, string>?)meta.Labels ?? new Dictionary<string, string>();

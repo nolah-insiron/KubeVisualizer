@@ -1,3 +1,4 @@
+using k8s;
 using k8s.Models;
 using KubeVisualizer.Api.Models.NodeData;
 
@@ -21,18 +22,51 @@ public static class RelationshipResolver
         return true;
     }
 
-    public static V1ReplicaSet? FindOwner(V1Pod pod, IEnumerable<V1ReplicaSet> replicaSets)
+    public static V1ReplicaSet? FindOwner(V1Pod pod, IEnumerable<V1ReplicaSet> replicaSets) =>
+        FindOwner(pod.Metadata, "ReplicaSet", replicaSets);
+
+    public static V1StatefulSet? FindOwner(V1Pod pod, IEnumerable<V1StatefulSet> statefulSets) =>
+        FindOwner(pod.Metadata, "StatefulSet", statefulSets);
+
+    public static V1DaemonSet? FindOwner(V1Pod pod, IEnumerable<V1DaemonSet> daemonSets) =>
+        FindOwner(pod.Metadata, "DaemonSet", daemonSets);
+
+    public static V1Job? FindOwner(V1Pod pod, IEnumerable<V1Job> jobs) =>
+        FindOwner(pod.Metadata, "Job", jobs);
+
+    public static V1Deployment? FindOwner(V1ReplicaSet replicaSet, IEnumerable<V1Deployment> deployments) =>
+        FindOwner(replicaSet.Metadata, "Deployment", deployments);
+
+    public static V1CronJob? FindOwner(V1Job job, IEnumerable<V1CronJob> cronJobs) =>
+        FindOwner(job.Metadata, "CronJob", cronJobs);
+
+    /// <summary>
+    /// Follows the child's ownerReference of the given kind to the owner object. Matched
+    /// by UID, not name: an owner deleted and recreated under the same name is a
+    /// different object, which does not own the old one's children.
+    /// </summary>
+    private static TOwner? FindOwner<TOwner>(V1ObjectMeta child, string ownerKind, IEnumerable<TOwner> candidates)
+        where TOwner : class, IMetadata<V1ObjectMeta>
     {
-        var ownerUid = pod.Metadata.OwnerReferences?.FirstOrDefault(o => o.Kind == "ReplicaSet")?.Uid;
+        var ownerUid = child.OwnerReferences?.FirstOrDefault(o => o.Kind == ownerKind)?.Uid;
         if (ownerUid is null) return null;
-        return replicaSets.FirstOrDefault(rs => rs.Metadata.Uid == ownerUid);
+        return candidates.FirstOrDefault(c => c.Metadata.Uid == ownerUid);
     }
 
-    public static V1Deployment? FindOwner(V1ReplicaSet replicaSet, IEnumerable<V1Deployment> deployments)
+    /// <summary>
+    /// The PVCs a StatefulSet's controller created from one of its volumeClaimTemplates:
+    /// <c>{template}-{statefulset}-{ordinal}</c> in the set's namespace. They carry no
+    /// ownerReference by default, so the name is the only link.
+    /// </summary>
+    public static IEnumerable<V1PersistentVolumeClaim> FindTemplateClaims(
+        V1StatefulSet statefulSet, string templateName, IEnumerable<V1PersistentVolumeClaim> claims)
     {
-        var ownerUid = replicaSet.Metadata.OwnerReferences?.FirstOrDefault(o => o.Kind == "Deployment")?.Uid;
-        if (ownerUid is null) return null;
-        return deployments.FirstOrDefault(d => d.Metadata.Uid == ownerUid);
+        var prefix = $"{templateName}-{statefulSet.Metadata.Name}-";
+        return claims.Where(c =>
+            c.Metadata.NamespaceProperty == statefulSet.Metadata.NamespaceProperty
+            && c.Metadata.Name.StartsWith(prefix, StringComparison.Ordinal)
+            && c.Metadata.Name.Length > prefix.Length
+            && c.Metadata.Name[prefix.Length..].All(char.IsAsciiDigit));
     }
 
     public static IEnumerable<ConfigReference> ScanConfigReferences(V1PodSpec spec)

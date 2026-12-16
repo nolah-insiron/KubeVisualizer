@@ -5,6 +5,10 @@ const NODE_WIDTH: Record<string, number> = {
   Namespace: 260,
   Deployment: 260,
   ReplicaSet: 240,
+  StatefulSet: 260,
+  DaemonSet: 260,
+  CronJob: 240,
+  Job: 240,
   Pod: 260,
   Service: 240,
   Ingress: 240,
@@ -35,6 +39,10 @@ function estimateHeight(node: Node): number {
       return BASE_HEIGHT + 60 + ports * 20
     }
     case 'Deployment':
+    case 'StatefulSet':
+    case 'DaemonSet':
+    case 'CronJob':
+    case 'Job':
       return BASE_HEIGHT + 90
     case 'ReplicaSet':
       return BASE_HEIGHT + 50

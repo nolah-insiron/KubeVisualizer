@@ -156,3 +156,111 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: api-data
+---
+# Headless Service that gives the StatefulSet's pods their stable DNS names.
+apiVersion: v1
+kind: Service
+metadata:
+  name: db
+  namespace: learning
+spec:
+  clusterIP: None
+  selector:
+    app: db
+  ports:
+    - name: tcp
+      port: 5432
+      targetPort: 5432
+---
+# Each replica gets its own PVC from the volumeClaimTemplate (data-db-0, data-db-1).
+# The PVCs outlive a scale-down; they go when the namespace is deleted.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: db
+  namespace: learning
+  labels:
+    app: db
+spec:
+  serviceName: db
+  replicas: 2
+  selector:
+    matchLabels:
+      app: db
+  template:
+    metadata:
+      labels:
+        app: db
+    spec:
+      containers:
+        - name: db
+          image: nginx:alpine
+          ports:
+            - name: tcp
+              containerPort: 5432
+          volumeMounts:
+            - name: data
+              mountPath: /data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          app: db
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 1Gi
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: log-agent
+  namespace: learning
+  labels:
+    app: log-agent
+spec:
+  selector:
+    matchLabels:
+      app: log-agent
+  template:
+    metadata:
+      labels:
+        app: log-agent
+    spec:
+      containers:
+        - name: agent
+          image: nginx:alpine
+          volumeMounts:
+            - name: varlog
+              mountPath: /var/log/host
+              readOnly: true
+      volumes:
+        - name: varlog
+          hostPath:
+            path: /var/log
+---
+# Starts a short Job every two minutes and keeps the last two of them around.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: report
+  namespace: learning
+spec:
+  schedule: "*/2 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: report
+              image: nginx:alpine
+              command: ["sh", "-c", "echo generating report; sleep 20"]
+              envFrom:
+                - configMapRef:
+                    name: api-config

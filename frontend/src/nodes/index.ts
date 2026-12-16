@@ -2,6 +2,10 @@ import type { NodeTypes } from 'reactflow'
 import { NamespaceGroupNode } from './NamespaceGroupNode'
 import { DeploymentNode } from './DeploymentNode'
 import { ReplicaSetNode } from './ReplicaSetNode'
+import { StatefulSetNode } from './StatefulSetNode'
+import { DaemonSetNode } from './DaemonSetNode'
+import { CronJobNode } from './CronJobNode'
+import { JobNode } from './JobNode'
 import { PodNode } from './PodNode'
 import { ServiceNode } from './ServiceNode'
 import { IngressNode } from './IngressNode'
@@ -15,6 +19,10 @@ export const nodeTypes: NodeTypes = {
   Namespace: NamespaceGroupNode,
   Deployment: DeploymentNode,
   ReplicaSet: ReplicaSetNode,
+  StatefulSet: StatefulSetNode,
+  DaemonSet: DaemonSetNode,
+  CronJob: CronJobNode,
+  Job: JobNode,
   Pod: PodNode,
   Service: ServiceNode,
   Ingress: IngressNode,
