@@ -32,6 +32,9 @@ builder.Services.AddSingleton<IKubernetes>(sp =>
 builder.Services.AddSingleton<ClusterSnapshot>();
 builder.Services.AddSingleton<GraphCache>();
 builder.Services.AddSingleton<ClusterSyncStatus>();
+// Throws on an invalid Health:WatchFailureThreshold, so a typo stops startup with a clear
+// message instead of a readiness probe that fails (or never fails) later.
+builder.Services.AddSingleton(HealthSettings.FromConfiguration(builder.Configuration));
 builder.Services.AddHealthChecks().AddCheck<ClusterSyncHealthCheck>("cluster-sync", tags: ["ready"]);
 builder.Services.AddHostedService<ClusterWatchService>();
 builder.Services.AddSignalR();

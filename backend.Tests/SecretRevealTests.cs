@@ -68,6 +68,69 @@ public sealed class SecretRevealTests
         Assert.Equal(["/api/v1/namespaces/shop/secrets/db"], kube.Requests);
     }
 
+    /// <summary>
+    /// #54: a keystore or DER certificate used to come back as U+FFFD replacement
+    /// characters - garbage that looks like the real value when copied.
+    /// </summary>
+    [Fact]
+    public async Task Reveal_returns_values_that_are_not_text_as_base64_and_says_so()
+    {
+        // 0x30 0x82 0xFF: the start of a DER structure, not valid UTF-8.
+        var kube = new RecordingKubeApi { Data = """{ "password": "aHVudGVyMg==", "keystore.p12": "MIL/" }""" };
+        await using var server = await TestServer.StartAsync(new FeatureFlags(SecretReveal: true), kube);
+
+        var json = await server.Http.GetStringAsync(RevealPath, TestContext.Current.CancellationToken);
+
+        using var body = JsonDocument.Parse(json);
+        var keys = body.RootElement.GetProperty("keys");
+        Assert.Equal("hunter2", keys.GetProperty("password").GetString());
+        Assert.Equal("MIL/", keys.GetProperty("keystore.p12").GetString());
+        Assert.Equal(["keystore.p12"], body.RootElement.GetProperty("binaryKeys").EnumerateArray().Select(k => k.GetString()));
+    }
+
+    [Fact]
+    public void Text_values_are_not_listed_as_binary()
+    {
+        var values = ClusterEndpoints.DecodeSecretData(new Dictionary<string, byte[]>
+        {
+            ["plain"] = "hunter2"u8.ToArray(),
+            ["unicode"] = "jelszó ✓"u8.ToArray(),
+            ["empty"] = [],
+        });
+
+        Assert.Equal("jelszó ✓", values.Keys["unicode"]);
+        Assert.Equal("", values.Keys["empty"]);
+        Assert.Empty(values.BinaryKeys);
+        Assert.Empty(ClusterEndpoints.DecodeSecretData(null).Keys);
+    }
+
+    /// <summary>#54: only a 404 was handled; every other API error became an unhandled 500.</summary>
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden, HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.InternalServerError, HttpStatusCode.BadGateway)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, HttpStatusCode.BadGateway)]
+    [InlineData(HttpStatusCode.NotFound, HttpStatusCode.NotFound)]
+    public async Task Reveal_maps_kubernetes_api_errors(HttpStatusCode apiStatus, HttpStatusCode expected)
+    {
+        var kube = new RecordingKubeApi { Status = apiStatus };
+        await using var server = await TestServer.StartAsync(new FeatureFlags(SecretReveal: true), kube);
+
+        using var response = await server.Http.GetAsync(RevealPath, TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Reveal_answers_502_when_the_kubernetes_api_is_unreachable()
+    {
+        var kube = new RecordingKubeApi { Throw = new HttpRequestException("connection refused") };
+        await using var server = await TestServer.StartAsync(new FeatureFlags(SecretReveal: true), kube);
+
+        using var response = await server.Http.GetAsync(RevealPath, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -111,27 +174,40 @@ public sealed class SecretRevealTests
         }
     }
 
-    /// <summary>Stands in for the API server: records every path and answers with one Secret.</summary>
+    /// <summary>
+    /// Stands in for the API server: records every path and answers with one Secret, or
+    /// with <see cref="Status"/> / by throwing <see cref="Throw"/> when those are set.
+    /// </summary>
     private sealed class RecordingKubeApi : DelegatingHandler
     {
         public List<string> Requests { get; } = [];
 
+        /// <summary>The Secret's <c>data</c> (values base64, as the API sends them).</summary>
+        public string Data { get; init; } = """{ "password": "aHVudGVyMg==" }""";
+
+        public HttpStatusCode Status { get; init; } = HttpStatusCode.OK;
+
+        public Exception? Throw { get; init; }
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             lock (Requests) Requests.Add(request.RequestUri!.AbsolutePath);
+            if (Throw is not null) throw Throw;
 
-            const string secret = """
-                {
-                  "apiVersion": "v1",
-                  "kind": "Secret",
-                  "metadata": { "name": "db", "namespace": "shop" },
-                  "data": { "password": "aHVudGVyMg==" }
-                }
-                """;
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            var body = Status == HttpStatusCode.OK
+                ? $$"""
+                    {
+                      "apiVersion": "v1",
+                      "kind": "Secret",
+                      "metadata": { "name": "db", "namespace": "shop" },
+                      "data": {{Data}}
+                    }
+                    """
+                : $$"""{ "kind": "Status", "apiVersion": "v1", "status": "Failure", "code": {{(int)Status}} }""";
+            return Task.FromResult(new HttpResponseMessage(Status)
             {
                 RequestMessage = request,
-                Content = new StringContent(secret, Encoding.UTF8, "application/json"),
+                Content = new StringContent(body, Encoding.UTF8, "application/json"),
             });
         }
     }

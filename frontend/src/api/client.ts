@@ -32,6 +32,12 @@ export function fetchClusterGraph(): Promise<KubeGraph> {
   return getJson<KubeGraph>('/api/cluster')
 }
 
-export function revealSecret(namespace: string, name: string): Promise<{ keys: Record<string, string> }> {
+export interface RevealedSecret {
+  keys: Record<string, string>
+  /** Keys whose value is not text: their value in `keys` is base64. */
+  binaryKeys: string[]
+}
+
+export function revealSecret(namespace: string, name: string): Promise<RevealedSecret> {
   return getJson(`/api/resources/secret/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}/reveal`)
 }

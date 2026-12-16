@@ -137,6 +137,10 @@ reveal endpoint (`GET /api/resources/secret/{ns}/{name}/reveal`) then doesn't ex
 (`404`), the app never reads a Secret's values from the cluster, and the panel shows
 no eye icons.
 
+With reveal on, text values are shown as they are. A value that is not text (a
+keystore, a DER certificate) is shown base64-encoded and labelled `base64`, so that a
+copied value is never a garbled version of the real one.
+
 To turn it on, set the configuration key `Features:SecretReveal` (environment variable
 `Features__SecretReveal`) to `true` and restart the backend. Any other value, or none,
 keeps it off.
@@ -432,7 +436,9 @@ escalation, all Linux capabilities dropped and the `RuntimeDefault` seccomp prof
   restarting the pod would not fix that.
 - `/healthz/ready` - the initial cluster state is loaded and no resource kind's watch
   has been failing for longer than `Health:WatchFailureThreshold` (default 2 minutes,
-  env var `Health__WatchFailureThreshold`, e.g. `00:05:00`). Used by the readiness
+  env var `Health__WatchFailureThreshold`). Write it as `hh:mm:ss`, e.g. `00:05:00`.
+  Any other form (`5m`, `300`) stops the backend at startup with an error naming the
+  setting. Used by the readiness
   probe, so the Service only sends traffic to a pod whose graph is loaded and current.
   Short API blips don't flip it: the watches relist on their own.
 
