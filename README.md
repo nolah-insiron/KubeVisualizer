@@ -156,12 +156,24 @@ keeps it off.
   kubectl -n kube-visualizer set env deploy/kube-visualizer Features__SecretReveal=true
   ```
 
-  (Undo with `Features__SecretReveal-` in place of `=true`. The next
-  `kubectl apply -k` also removes it.)
+  Re-applying the manifests (`kubectl apply -k`) does **not** undo this. Apply only
+  removes what an earlier apply set, and this env var was added outside the manifests.
+  Turn reveal off explicitly:
 
-The backend logs at startup whether reveal is on. With it on, a signed-in user can read
-every Secret the ServiceAccount can read: see the
-[security note on Secrets](#security-note-on-secrets) before you turn it on.
+  ```bash
+  kubectl -n kube-visualizer set env deploy/kube-visualizer Features__SecretReveal-
+  ```
+
+The backend logs at startup whether reveal is on. To check the Deployment's setting
+and what the running pod started with:
+
+```bash
+kubectl -n kube-visualizer set env deploy/kube-visualizer --list | grep Features__
+kubectl -n kube-visualizer logs deploy/kube-visualizer | grep "Secret reveal"
+```
+
+With reveal on, a signed-in user can read every Secret the ServiceAccount can read: see
+the [security note on Secrets](#security-note-on-secrets) before you turn it on.
 
 ## Running locally
 
