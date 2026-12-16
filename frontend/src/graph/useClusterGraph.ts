@@ -3,6 +3,7 @@ import { fetchClusterGraph } from '@/api/client'
 import { connectClusterHub } from '@/api/signalr'
 import { useGraphStore } from './graphStore'
 import { useUiStore } from './uiStore'
+import { useAuthStore } from '@/auth/authStore'
 
 export function useClusterGraph() {
   const loadGraph = useGraphStore((s) => s.loadGraph)
@@ -33,7 +34,11 @@ export function useClusterGraph() {
       onNodesRemoved: removeNodes,
       onEdgesUpserted: upsertEdges,
       onEdgesRemoved: removeEdges,
-      onConnectionStateChange: setLive,
+      onConnectionStateChange: (connected) => {
+        setLive(connected)
+        // A dropped or refused connection may mean the session is gone (401 on negotiate).
+        if (!connected) void useAuthStore.getState().refresh()
+      },
     })
 
     return () => {

@@ -1,4 +1,5 @@
-import { RefreshCw, Maximize2 } from 'lucide-react'
+import { RefreshCw, Maximize2, LogOut } from 'lucide-react'
+import { useAuthStore } from '@/auth/authStore'
 import { useReactFlow } from 'reactflow'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
@@ -10,6 +11,7 @@ import { StatsBar } from './StatsBar'
 
 export function Toolbar({ onRefresh }: { onRefresh: () => void }) {
   const { fitView } = useReactFlow()
+  const logout = useAuthStore((s) => s.logout)
 
   return (
     <div className="absolute left-3 right-3 top-3 z-20 flex items-center gap-3 rounded-xl border border-border bg-card/90 px-3 py-2 shadow-lg backdrop-blur-sm">
@@ -33,6 +35,9 @@ export function Toolbar({ onRefresh }: { onRefresh: () => void }) {
           <RefreshCw size={14} />
         </Button>
         <LiveIndicator />
+        <Button variant="ghost" size="icon-sm" title="Sign out" onClick={() => void logout()}>
+          <LogOut size={14} />
+        </Button>
       </div>
     </div>
   )

@@ -34,6 +34,19 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
+          env:
+            # Admin token for the login. Create the Secret out of band - never commit it:
+            #   kubectl -n kube-visualizer create secret generic kube-visualizer-auth \
+            #     --from-literal=token='<token>'
+            # `optional`: without the Secret the pod still starts, but the app fails
+            # closed (nobody can log in, protected endpoints return 401). The kubelet
+            # injects the value, so the app needs no RBAC for it.
+            - name: Auth__Token
+              valueFrom:
+                secretKeyRef:
+                  name: kube-visualizer-auth
+                  key: token
+                  optional: true
           ports:
             - containerPort: 8080
           readinessProbe:
