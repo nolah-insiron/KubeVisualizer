@@ -42,7 +42,7 @@ function GraphCanvas() {
         fitView
         forceColorMode="dark"
         minZoom={0.05}
-        proOptions={{ hideAttribution: true }}
+        attributionPosition="bottom-center"
       >
         <Background gap={24} color="var(--color-border)" />
         <Controls className="!border !border-border !bg-card !shadow-lg [&>button]:!border-border [&>button]:!bg-card [&>button]:!text-foreground" />
