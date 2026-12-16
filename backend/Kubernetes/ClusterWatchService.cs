@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Net;
 using System.Threading.Channels;
 using k8s;
 using k8s.Autorest;
@@ -9,9 +11,10 @@ using Microsoft.AspNetCore.SignalR;
 namespace KubeVisualizer.Api.Kubernetes;
 
 /// <summary>
-/// Owns the cluster snapshot's lifecycle: lists every watched resource kind at startup,
-/// then keeps it live via per-kind watches, coalescing rapid changes into a single
-/// debounced graph rebuild + SignalR broadcast rather than reacting to every event.
+/// Owns the cluster snapshot's lifecycle: runs one minimal informer per watched resource
+/// kind (list, then watch from the list's resourceVersion, relist when that history is
+/// gone), and coalesces rapid changes into a single debounced graph rebuild + SignalR
+/// broadcast rather than reacting to every event.
 /// </summary>
 public class ClusterWatchService(
     IKubernetes client,
@@ -21,99 +24,210 @@ public class ClusterWatchService(
     ILogger<ClusterWatchService> logger)
     : BackgroundService
 {
+    private static readonly TimeSpan MinBackoff = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan MaxBackoff = TimeSpan.FromSeconds(30);
+
     private readonly Channel<bool> _changeSignal = Channel.CreateBounded<bool>(
         new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
 
+    /// <summary>Starts one kind's watch from <c>resourceVersion</c>, reporting Status errors (e.g. 410 Gone) to <c>onError</c>.</summary>
+    private delegate IAsyncEnumerable<(WatchEventType, TItem)> WatchFrom<TItem>(
+        string resourceVersion, Action<Exception> onError, CancellationToken ct);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await LoadInitialStateAsync(stoppingToken);
+        logger.LogInformation("Loading initial cluster state...");
+
+        var informers = new List<(Task Run, Task FirstSync)>
+        {
+            Informer("Namespace", snapshot.Namespaces,
+                ct => client.CoreV1.ListNamespaceAsync(cancellationToken: ct),
+                (rv, onError, ct) => client.CoreV1.WatchListNamespaceAsync(
+                    allowWatchBookmarks: true, resourceVersion: rv, onError: onError, cancellationToken: ct),
+                stoppingToken),
+            Informer("Node", snapshot.Nodes,
+                ct => client.CoreV1.ListNodeAsync(cancellationToken: ct),
+                (rv, onError, ct) => client.CoreV1.WatchListNodeAsync(
+                    allowWatchBookmarks: true, resourceVersion: rv, onError: onError, cancellationToken: ct),
+                stoppingToken),
+            Informer("Deployment", snapshot.Deployments,
+                ct => client.AppsV1.ListDeploymentForAllNamespacesAsync(cancellationToken: ct),
+                (rv, onError, ct) => client.AppsV1.WatchListDeploymentForAllNamespacesAsync(
+                    allowWatchBookmarks: true, resourceVersion: rv, onError: onError, cancellationToken: ct),
+                stoppingToken),
+            Informer("ReplicaSet", snapshot.ReplicaSets,
+                ct => client.AppsV1.ListReplicaSetForAllNamespacesAsync(cancellationToken: ct),
+                (rv, onError, ct) => client.AppsV1.WatchListReplicaSetForAllNamespacesAsync(
+                    allowWatchBookmarks: true, resourceVersion: rv, onError: onError, cancellationToken: ct),
+                stoppingToken),
+            Informer("Pod", snapshot.Pods,
+                ct => client.CoreV1.ListPodForAllNamespacesAsync(cancellationToken: ct),
+                (rv, onError, ct) => client.CoreV1.WatchListPodForAllNamespacesAsync(
+                    allowWatchBookmarks: true, resourceVersion: rv, onError: onError, cancellationToken: ct),
+                stoppingToken),
+            Informer("Service", snapshot.Services,
+                ct => client.CoreV1.ListServiceForAllNamespacesAsync(cancellationToken: ct),
+                (rv, onError, ct) => client.CoreV1.WatchListServiceForAllNamespacesAsync(
+                    allowWatchBookmarks: true, resourceVersion: rv, onError: onError, cancellationToken: ct),
+                stoppingToken),
+            Informer("Ingress", snapshot.Ingresses,
+                ct => client.NetworkingV1.ListIngressForAllNamespacesAsync(cancellationToken: ct),
+                (rv, onError, ct) => client.NetworkingV1.WatchListIngressForAllNamespacesAsync(
+                    allowWatchBookmarks: true, resourceVersion: rv, onError: onError, cancellationToken: ct),
+                stoppingToken),
+            Informer("ConfigMap", snapshot.ConfigMaps,
+                ct => client.CoreV1.ListConfigMapForAllNamespacesAsync(cancellationToken: ct),
+                (rv, onError, ct) => client.CoreV1.WatchListConfigMapForAllNamespacesAsync(
+                    allowWatchBookmarks: true, resourceVersion: rv, onError: onError, cancellationToken: ct),
+                stoppingToken),
+            Informer("Secret", snapshot.Secrets,
+                ct => client.CoreV1.ListSecretForAllNamespacesAsync(cancellationToken: ct),
+                (rv, onError, ct) => client.CoreV1.WatchListSecretForAllNamespacesAsync(
+                    allowWatchBookmarks: true, resourceVersion: rv, onError: onError, cancellationToken: ct),
+                stoppingToken),
+            Informer("PersistentVolumeClaim", snapshot.PersistentVolumeClaims,
+                ct => client.CoreV1.ListPersistentVolumeClaimForAllNamespacesAsync(cancellationToken: ct),
+                (rv, onError, ct) => client.CoreV1.WatchListPersistentVolumeClaimForAllNamespacesAsync(
+                    allowWatchBookmarks: true, resourceVersion: rv, onError: onError, cancellationToken: ct),
+                stoppingToken),
+        };
+
+        // Each informer retries its first list on its own (with backoff), so this waits
+        // out an unreachable API server at startup instead of crashing the process.
+        await Task.WhenAll(informers.Select(i => i.FirstSync)).WaitAsync(stoppingToken);
+
+        logger.LogInformation("Initial cluster state loaded: {Counts}", snapshot.CountsSnapshot());
         graphCache.Set(GraphBuilder.Build(snapshot));
         logger.LogInformation("Initial graph built: {Nodes} nodes, {Edges} edges",
             graphCache.Current.Nodes.Count, graphCache.Current.Edges.Count);
 
-        var watchLoops = new[]
-        {
-            RunWatchLoopAsync<V1Namespace>("Namespace",
-                ct => client.CoreV1.WatchListNamespaceAsync(cancellationToken: ct),
-                (type, item) => Apply(snapshot.Namespaces, type, item), stoppingToken),
-            RunWatchLoopAsync<V1Node>("Node",
-                ct => client.CoreV1.WatchListNodeAsync(cancellationToken: ct),
-                (type, item) => Apply(snapshot.Nodes, type, item), stoppingToken),
-            RunWatchLoopAsync<V1Deployment>("Deployment",
-                ct => client.AppsV1.WatchListDeploymentForAllNamespacesAsync(cancellationToken: ct),
-                (type, item) => Apply(snapshot.Deployments, type, item), stoppingToken),
-            RunWatchLoopAsync<V1ReplicaSet>("ReplicaSet",
-                ct => client.AppsV1.WatchListReplicaSetForAllNamespacesAsync(cancellationToken: ct),
-                (type, item) => Apply(snapshot.ReplicaSets, type, item), stoppingToken),
-            RunWatchLoopAsync<V1Pod>("Pod",
-                ct => client.CoreV1.WatchListPodForAllNamespacesAsync(cancellationToken: ct),
-                (type, item) => Apply(snapshot.Pods, type, item), stoppingToken),
-            RunWatchLoopAsync<V1Service>("Service",
-                ct => client.CoreV1.WatchListServiceForAllNamespacesAsync(cancellationToken: ct),
-                (type, item) => Apply(snapshot.Services, type, item), stoppingToken),
-            RunWatchLoopAsync<V1Ingress>("Ingress",
-                ct => client.NetworkingV1.WatchListIngressForAllNamespacesAsync(cancellationToken: ct),
-                (type, item) => Apply(snapshot.Ingresses, type, item), stoppingToken),
-            RunWatchLoopAsync<V1ConfigMap>("ConfigMap",
-                ct => client.CoreV1.WatchListConfigMapForAllNamespacesAsync(cancellationToken: ct),
-                (type, item) => Apply(snapshot.ConfigMaps, type, item), stoppingToken),
-            RunWatchLoopAsync<V1Secret>("Secret",
-                ct => client.CoreV1.WatchListSecretForAllNamespacesAsync(cancellationToken: ct),
-                (type, item) => Apply(snapshot.Secrets, type, item), stoppingToken),
-            RunWatchLoopAsync<V1PersistentVolumeClaim>("PersistentVolumeClaim",
-                ct => client.CoreV1.WatchListPersistentVolumeClaimForAllNamespacesAsync(cancellationToken: ct),
-                (type, item) => Apply(snapshot.PersistentVolumeClaims, type, item), stoppingToken),
-            RunBroadcastLoopAsync(stoppingToken),
-        };
-
-        await Task.WhenAll(watchLoops);
+        await Task.WhenAll(informers.Select(i => i.Run).Append(RunBroadcastLoopAsync(stoppingToken)));
     }
 
-    private void Apply<T>(System.Collections.Concurrent.ConcurrentDictionary<string, T> dict, WatchEventType type, T item)
-        where T : IMetadata<V1ObjectMeta>
+    private (Task Run, Task FirstSync) Informer<TList, TItem>(
+        string kind,
+        ConcurrentDictionary<string, TItem> store,
+        Func<CancellationToken, Task<TList>> list,
+        WatchFrom<TItem> watch,
+        CancellationToken ct)
+        where TList : IItems<TItem>, IMetadata<V1ListMeta>
+        where TItem : IMetadata<V1ObjectMeta>
     {
-        if (type == WatchEventType.Deleted) dict.TryRemove(item.Metadata.Uid, out _);
-        else dict[item.Metadata.Uid] = item;
-        _changeSignal.Writer.TryWrite(true);
+        var firstSync = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var run = RunInformerAsync(kind, store, list, watch, firstSync, ct);
+        return (run, firstSync.Task);
     }
 
     /// <summary>
-    /// Runs one kind's watch indefinitely, relisting and re-watching with a short backoff
-    /// whenever the underlying stream ends or errors (k8s watches are periodically closed
-    /// by the API server - this is expected, not exceptional).
+    /// One kind's informer, running until shutdown:
+    /// 1. list, replace the kind's whole store with the result, remember its resourceVersion;
+    /// 2. watch from that resourceVersion (bookmarks keep it fresh on quiet kinds);
+    /// 3. when the watch ends normally (the API server closes watches every few minutes;
+    ///    the client reports that as an EndOfStreamException), watch again from the last
+    ///    resourceVersion seen;
+    /// 4. on 410 Gone (that history is no longer available) relist at once, on any other
+    ///    error back off (1s doubling to 30s) and relist - a relist is the only way to
+    ///    learn about objects deleted while the watch was down.
     /// </summary>
-    private async Task RunWatchLoopAsync<TItem>(
-        string kindName,
-        Func<CancellationToken, IAsyncEnumerable<(WatchEventType, TItem)>> startWatch,
-        Action<WatchEventType, TItem> onEvent,
+    private async Task RunInformerAsync<TList, TItem>(
+        string kind,
+        ConcurrentDictionary<string, TItem> store,
+        Func<CancellationToken, Task<TList>> list,
+        WatchFrom<TItem> watch,
+        TaskCompletionSource firstSync,
         CancellationToken ct)
+        where TList : IItems<TItem>, IMetadata<V1ListMeta>
+        where TItem : IMetadata<V1ObjectMeta>
     {
+        string? resourceVersion = null;
+        var backoff = MinBackoff;
+
         while (!ct.IsCancellationRequested)
         {
             try
             {
-                await foreach (var (type, item) in startWatch(ct))
+                if (resourceVersion is null)
                 {
-                    onEvent(type, item);
+                    var result = await list(ct);
+                    ReplaceAll(store, result.Items);
+                    resourceVersion = result.Metadata.ResourceVersion;
+                    firstSync.TrySetResult();
                 }
+
+                Exception? watchError = null;
+                await foreach (var (type, item) in watch(resourceVersion, ex => watchError ??= ex, ct))
+                {
+                    resourceVersion = item.Metadata?.ResourceVersion ?? resourceVersion;
+                    backoff = MinBackoff;
+                    if (type is WatchEventType.Bookmark or WatchEventType.Error) continue;
+                    Apply(store, type, item);
+                }
+
+                if (watchError is not null) throw watchError;
+                // Normal end of the watch: go round again and watch from resourceVersion.
+                backoff = MinBackoff;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 break;
             }
+            catch (HttpRequestException ex) when (ex.InnerException is EndOfStreamException && resourceVersion is not null)
+            {
+                // How the client reports that the API server closed the watch normally (it
+                // does so every few minutes). Not an error: watch again from resourceVersion.
+                backoff = MinBackoff;
+            }
+            catch (Exception ex) when (IsGone(ex))
+            {
+                logger.LogInformation("{Kind} watch: resourceVersion {ResourceVersion} is too old (410 Gone), relisting",
+                    kind, resourceVersion);
+                resourceVersion = null;
+            }
             catch (Exception ex)
             {
-                logger.LogWarning(ex, "Watch loop for {Kind} ended, restarting in 2s", kindName);
+                logger.LogWarning(ex, "{Kind} informer failed, relisting in {Delay}s", kind, backoff.TotalSeconds);
+                resourceVersion = null;
                 try
                 {
-                    await Task.Delay(TimeSpan.FromSeconds(2), ct);
+                    await Task.Delay(backoff, ct);
                 }
                 catch (OperationCanceledException)
                 {
                     break;
                 }
+                backoff = TimeSpan.FromTicks(Math.Min(backoff.Ticks * 2, MaxBackoff.Ticks));
             }
         }
+
+        firstSync.TrySetCanceled(ct);
+    }
+
+    private static bool IsGone(Exception ex) => ex switch
+    {
+        KubernetesException { Status.Code: (int)HttpStatusCode.Gone } => true,
+        HttpOperationException { Response.StatusCode: HttpStatusCode.Gone } => true,
+        _ => false,
+    };
+
+    /// <summary>Makes the store match a fresh list exactly - including dropping objects deleted meanwhile.</summary>
+    private void ReplaceAll<TItem>(ConcurrentDictionary<string, TItem> store, IList<TItem> items)
+        where TItem : IMetadata<V1ObjectMeta>
+    {
+        var fresh = items.ToDictionary(i => i.Metadata.Uid);
+        foreach (var uid in store.Keys)
+        {
+            if (!fresh.ContainsKey(uid)) store.TryRemove(uid, out _);
+        }
+        foreach (var (uid, item) in fresh) store[uid] = item;
+        _changeSignal.Writer.TryWrite(true);
+    }
+
+    private void Apply<TItem>(ConcurrentDictionary<string, TItem> store, WatchEventType type, TItem item)
+        where TItem : IMetadata<V1ObjectMeta>
+    {
+        if (type == WatchEventType.Deleted) store.TryRemove(item.Metadata.Uid, out _);
+        else store[item.Metadata.Uid] = item;
+        _changeSignal.Writer.TryWrite(true);
     }
 
     private async Task RunBroadcastLoopAsync(CancellationToken ct)
@@ -140,49 +254,5 @@ public class ClusterWatchService(
                 "Broadcast graph delta: +{NodesUpserted}/-{NodesRemoved} nodes, +{EdgesUpserted}/-{EdgesRemoved} edges",
                 delta.NodesUpserted.Count, delta.NodesRemoved.Count, delta.EdgesUpserted.Count, delta.EdgesRemoved.Count);
         }
-    }
-
-    private async Task LoadInitialStateAsync(CancellationToken ct)
-    {
-        logger.LogInformation("Loading initial cluster state...");
-
-        var namespaces = await client.CoreV1.ListNamespaceAsync(cancellationToken: ct);
-        foreach (var n in namespaces.Items) snapshot.Namespaces[n.Metadata.Uid] = n;
-
-        var nodes = await client.CoreV1.ListNodeAsync(cancellationToken: ct);
-        foreach (var n in nodes.Items) snapshot.Nodes[n.Metadata.Uid] = n;
-
-        var deployments = await client.AppsV1.ListDeploymentForAllNamespacesAsync(cancellationToken: ct);
-        foreach (var d in deployments.Items) snapshot.Deployments[d.Metadata.Uid] = d;
-
-        var replicaSets = await client.AppsV1.ListReplicaSetForAllNamespacesAsync(cancellationToken: ct);
-        foreach (var r in replicaSets.Items) snapshot.ReplicaSets[r.Metadata.Uid] = r;
-
-        var pods = await client.CoreV1.ListPodForAllNamespacesAsync(cancellationToken: ct);
-        foreach (var p in pods.Items) snapshot.Pods[p.Metadata.Uid] = p;
-
-        var services = await client.CoreV1.ListServiceForAllNamespacesAsync(cancellationToken: ct);
-        foreach (var s in services.Items) snapshot.Services[s.Metadata.Uid] = s;
-
-        var ingresses = await client.NetworkingV1.ListIngressForAllNamespacesAsync(cancellationToken: ct);
-        foreach (var i in ingresses.Items) snapshot.Ingresses[i.Metadata.Uid] = i;
-
-        var configMaps = await client.CoreV1.ListConfigMapForAllNamespacesAsync(cancellationToken: ct);
-        foreach (var c in configMaps.Items) snapshot.ConfigMaps[c.Metadata.Uid] = c;
-
-        var secrets = await client.CoreV1.ListSecretForAllNamespacesAsync(cancellationToken: ct);
-        foreach (var s in secrets.Items) snapshot.Secrets[s.Metadata.Uid] = s;
-
-        var pvcs = await client.CoreV1.ListPersistentVolumeClaimForAllNamespacesAsync(cancellationToken: ct);
-        foreach (var p in pvcs.Items) snapshot.PersistentVolumeClaims[p.Metadata.Uid] = p;
-
-        logger.LogInformation(
-            "Initial cluster state loaded: {Namespaces} namespaces, {Nodes} nodes, {Deployments} deployments, " +
-            "{ReplicaSets} replicaSets, {Pods} pods, {Services} services, {Ingresses} ingresses, " +
-            "{ConfigMaps} configMaps, {Secrets} secrets, {Pvcs} pvcs",
-            snapshot.Namespaces.Count, snapshot.Nodes.Count, snapshot.Deployments.Count,
-            snapshot.ReplicaSets.Count, snapshot.Pods.Count, snapshot.Services.Count,
-            snapshot.Ingresses.Count, snapshot.ConfigMaps.Count, snapshot.Secrets.Count,
-            snapshot.PersistentVolumeClaims.Count);
     }
 }

@@ -91,12 +91,19 @@ across graph rebuilds. `Relation` on an edge is one of `owns`/`selects`/`routes`
 
 1. `Kubernetes/KubeClientFactory.cs` picks in-cluster vs. kubeconfig via
    `KubernetesClientConfiguration.IsInCluster()`.
-2. `Kubernetes/ClusterWatchService.cs` (a `BackgroundService`) lists all 9 resource
-   kinds into `Graph/ClusterSnapshot.cs` (an in-memory `ConcurrentDictionary` per
-   kind, keyed by UID — the only mutable state in the backend), then starts one
-   watch loop per kind using the client's `WatchList*ForAllNamespacesAsync` APIs
-   (not the older `WatchAsync` extension — that one's obsolete). Each watch event
-   updates the snapshot and signals a bounded `Channel<bool>`.
+2. `Kubernetes/ClusterWatchService.cs` (a `BackgroundService`) runs one minimal
+   **informer** per resource kind, feeding `Graph/ClusterSnapshot.cs` (an in-memory
+   `ConcurrentDictionary` per kind, keyed by UID — the only mutable state in the
+   backend): list → replace the kind's whole dictionary → watch from the list's
+   `resourceVersion` (with bookmarks) via the client's `WatchList*ForAllNamespacesAsync`
+   APIs (not the older `WatchAsync` extension — that one's obsolete). A normal watch
+   end — which the client surfaces as an `HttpRequestException` wrapping
+   `EndOfStreamException` — re-watches from the last `resourceVersion`; `410 Gone`
+   relists at once; any other error relists after a 1s→30s backoff. Only a relist
+   learns about objects deleted while the watch was down, so never "just restart the
+   watch". The initial graph is built once every kind has completed its first list
+   (retried, so an unreachable API server at startup doesn't crash the process).
+   Each list/event signals a bounded `Channel<bool>`.
 3. A debounce consumer loop drains that channel (coalescing rapid-fire changes over
    ~500ms — e.g. a 5-replica scale-up), rebuilds the **whole** graph via
    `Graph/GraphBuilder.cs` (cheap enough to always fully rebuild rather than
