@@ -193,7 +193,11 @@ across graph rebuilds. `Relation` on an edge is one of `owns`/`selects`/`routes`
    references of IngressRoutes and HTTPRoutes with their defaulting rules;
    label-selector matching, config/secret/volume reference scanning, named
    `targetPort` resolution against container ports) that `GraphBuilder` calls into
-   when constructing edges.
+   when constructing edges. Reference and mount scanning covers init containers too
+   (`AllContainers`, native sidecars included). A generic ephemeral volume mounts its
+   claim `{pod}-{volume}`. A Deployment's current ReplicaSet is the one with the highest
+   `deployment.kubernetes.io/revision`, not the newest one, because a rollback reuses an
+   old ReplicaSet.
 5. `Graph/GraphCache.cs` holds the latest built graph so REST reads
    (`Endpoints/ClusterEndpoints.cs`) never rebuild or touch the k8s API — except
    `GET /api/resources/secret/{ns}/{name}/reveal`, the **only** endpoint that reads

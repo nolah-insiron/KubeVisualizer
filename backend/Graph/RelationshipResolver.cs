@@ -70,9 +70,27 @@ public static class RelationshipResolver
             && c.Metadata.Name[prefix.Length..].All(char.IsAsciiDigit));
     }
 
+    /// <summary>
+    /// A Deployment-owned ReplicaSet's <c>deployment.kubernetes.io/revision</c>, set by the
+    /// Deployment controller; 0 when it is missing or not a number.
+    /// </summary>
+    public static long DeploymentRevision(V1ReplicaSet replicaSet) =>
+        replicaSet.Metadata.Annotations?.TryGetValue("deployment.kubernetes.io/revision", out var value) == true
+        && long.TryParse(value, out var revision)
+            ? revision
+            : 0;
+
+    /// <summary>
+    /// Init containers (native sidecars included - they are init containers with
+    /// <c>restartPolicy: Always</c>) followed by the regular containers. A migration
+    /// init container may be the only user of a Secret, or the only writer of an emptyDir.
+    /// </summary>
+    public static IEnumerable<V1Container> AllContainers(V1PodSpec spec) =>
+        (spec.InitContainers ?? []).Concat(spec.Containers ?? []);
+
     public static IEnumerable<ConfigReference> ScanConfigReferences(V1PodSpec spec)
     {
-        foreach (var container in spec.Containers)
+        foreach (var container in AllContainers(spec))
         {
             if (container.EnvFrom is not null)
             {
@@ -127,11 +145,15 @@ public static class RelationshipResolver
         }
     }
 
-    /// <summary>PersistentVolumeClaim-backed volumes, which get a "mounts" edge straight to the real PVC node.</summary>
-    public static IEnumerable<string> ScanPersistentVolumeClaimNames(V1PodSpec spec) =>
+    /// <summary>
+    /// PersistentVolumeClaim-backed volumes, which get a "mounts" edge straight to the real
+    /// PVC node. A generic ephemeral volume counts too: Kubernetes creates its claim as
+    /// <c>{pod}-{volume}</c> and deletes it with the pod.
+    /// </summary>
+    public static IEnumerable<string> ScanPersistentVolumeClaimNames(V1PodSpec spec, string podName) =>
         (spec.Volumes ?? new List<V1Volume>())
-            .Where(v => v.PersistentVolumeClaim is not null)
-            .Select(v => v.PersistentVolumeClaim.ClaimName)
+            .Select(v => v.PersistentVolumeClaim?.ClaimName ?? (v.Ephemeral is not null ? $"{podName}-{v.Name}" : null))
+            .OfType<string>()
             .Distinct();
 
     /// <summary>
@@ -169,7 +191,7 @@ public static class RelationshipResolver
             .Distinct();
 
     public static IEnumerable<string> MountingContainers(V1PodSpec spec, string volumeName) =>
-        spec.Containers
+        AllContainers(spec)
             .Where(c => c.VolumeMounts?.Any(vm => vm.Name == volumeName) == true)
             .Select(c => c.Name);
 

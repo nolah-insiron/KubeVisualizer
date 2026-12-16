@@ -97,6 +97,7 @@ public class GraphBuilderTests
         Assert.Null(Data<ReplicaSetNodeData>(graph, "replicaset/shop/orphan-rs").OwnerDeployment);
     }
 
+    /// <summary>Without revision annotations, creation time decides.</summary>
     [Fact]
     public void Deployment_reports_its_newest_replica_set_as_the_latest()
     {
@@ -113,6 +114,22 @@ public class GraphBuilderTests
 
         Assert.Equal("web-new", Data<DeploymentNodeData>(graph, "deployment/shop/web").LatestReplicaSetName);
         Assert.Null(Data<DeploymentNodeData>(graph, "deployment/shop/api").LatestReplicaSetName);
+    }
+
+    /// <summary>
+    /// #53: `kubectl rollout undo` scales the old ReplicaSet back up and gives it the next
+    /// revision; no new ReplicaSet is created, so the newest one is no longer current.
+    /// </summary>
+    [Fact]
+    public void Deployment_reports_the_highest_revision_as_the_latest_after_a_rollback()
+    {
+        var web = K8s.Deployment("web");
+        var graph = GraphBuilder.Build(K8s.Snapshot(
+            web,
+            K8s.ReplicaSet("web-v1", owner: web, created: new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc), revision: 3),
+            K8s.ReplicaSet("web-v2", owner: web, created: new DateTime(2026, 2, 1, 0, 0, 0, DateTimeKind.Utc), revision: 2)));
+
+        Assert.Equal("web-v1", Data<DeploymentNodeData>(graph, "deployment/shop/web").LatestReplicaSetName);
     }
 
     [Fact]
@@ -469,6 +486,51 @@ public class GraphBuilderTests
         // 19 objects with a node (the StorageClass has none) + 3 synthetic Volume nodes.
         Assert.Equal(22, graph.Nodes.Count);
         Assert.Equal(graph.Nodes.Count, graph.Nodes.Select(n => n.Id).Distinct().Count());
+    }
+
+    /// <summary>#53: an ephemeral volume's claim ({pod}-{volume}) used to show up as an orphan.</summary>
+    [Fact]
+    public void Pod_mounts_the_claim_of_its_ephemeral_volume()
+    {
+        var graph = GraphBuilder.Build(K8s.Snapshot(
+            K8s.Pvc("web-1-scratch"),
+            K8s.Pod("web-1", spec: new V1PodSpec
+            {
+                Containers = [new V1Container { Name = "app", Image = "nginx:1.29", VolumeMounts = [new V1VolumeMount { Name = "scratch", MountPath = "/scratch" }] }],
+                Volumes = [new V1Volume { Name = "scratch", Ephemeral = new V1EphemeralVolumeSource { VolumeClaimTemplate = new V1PersistentVolumeClaimTemplate() } }],
+            })));
+
+        Assert.Equal([new KubeEdge("pod/shop/web-1", "persistentvolumeclaim/shop/web-1-scratch", "mounts")], graph.Edges);
+        Assert.DoesNotContain(graph.Nodes, n => n.Type == "Volume");
+    }
+
+    /// <summary>#53: init containers' config references and mounts were ignored.</summary>
+    [Fact]
+    public void Init_containers_reference_config_and_mount_volumes()
+    {
+        var graph = GraphBuilder.Build(K8s.Snapshot(
+            K8s.Secret("db-credentials"),
+            K8s.Pod("web-1", spec: new V1PodSpec
+            {
+                InitContainers =
+                [
+                    new V1Container
+                    {
+                        Name = "migrate",
+                        Image = "migrate:1",
+                        EnvFrom = [new V1EnvFromSource { SecretRef = new V1SecretEnvSource { Name = "db-credentials" } }],
+                        VolumeMounts = [new V1VolumeMount { Name = "cache", MountPath = "/seed" }],
+                    },
+                ],
+                Containers = [new V1Container { Name = "app", Image = "nginx:1.29", VolumeMounts = [new V1VolumeMount { Name = "cache", MountPath = "/cache" }] }],
+                Volumes = [new V1Volume { Name = "cache", EmptyDir = new V1EmptyDirVolumeSource() }],
+            })));
+
+        Assert.Contains(new KubeEdge("pod/shop/web-1", "secret/shop/db-credentials", "references"), graph.Edges);
+        var pod = Data<PodNodeData>(graph, "pod/shop/web-1");
+        Assert.Equal(["db-credentials"], pod.ConfigReferences.Select(r => r.Name));
+        Assert.Equal([("cache", "migrate"), ("cache", "app")], pod.Volumes.Select(v => (v.VolumeName, v.ContainerName)));
+        Assert.Equal(["migrate", "app"], Data<VolumeNodeData>(graph, "volume/shop/web-1/cache").MountedByContainers);
     }
 
     [Fact]

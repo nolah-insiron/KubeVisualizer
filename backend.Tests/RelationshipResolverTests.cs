@@ -361,6 +361,27 @@ public class RelationshipResolverTests
             RelationshipResolver.ScanConfigReferences(spec).Select(r => r.Name));
     }
 
+    /// <summary>#53: a migration init container may be the only user of a Secret.</summary>
+    [Fact]
+    public void Config_references_include_init_containers_first()
+    {
+        var spec = new V1PodSpec
+        {
+            InitContainers =
+            [
+                new V1Container { Name = "migrate", EnvFrom = [new V1EnvFromSource { SecretRef = new V1SecretEnvSource { Name = "db-credentials" } }] },
+            ],
+            Containers =
+            [
+                new V1Container { Name = "app", EnvFrom = [new V1EnvFromSource { ConfigMapRef = new V1ConfigMapEnvSource { Name = "app-config" } }] },
+            ],
+        };
+
+        Assert.Equal(
+            ["db-credentials", "app-config"],
+            RelationshipResolver.ScanConfigReferences(spec).Select(r => r.Name));
+    }
+
     /// <summary>
     /// The details panel lists every way a pod uses a ConfigMap, so the scan itself does
     /// not de-duplicate (GraphBuilder does, when it turns references into edges).
@@ -420,7 +441,7 @@ public class RelationshipResolverTests
         var spec = new V1PodSpec { Containers = [K8s.Container()] };
 
         Assert.Empty(RelationshipResolver.ScanStandaloneVolumes(spec));
-        Assert.Empty(RelationshipResolver.ScanPersistentVolumeClaimNames(spec));
+        Assert.Empty(RelationshipResolver.ScanPersistentVolumeClaimNames(spec, "web-1"));
     }
 
     [Fact]
@@ -438,7 +459,42 @@ public class RelationshipResolverTests
             ],
         };
 
-        Assert.Equal(["data", "backup"], RelationshipResolver.ScanPersistentVolumeClaimNames(spec));
+        Assert.Equal(["data", "backup"], RelationshipResolver.ScanPersistentVolumeClaimNames(spec, "db-0"));
+    }
+
+    /// <summary>#53: Kubernetes creates a generic ephemeral volume's claim as {pod}-{volume}.</summary>
+    [Fact]
+    public void Ephemeral_volume_claim_is_named_after_the_pod_and_the_volume()
+    {
+        var spec = new V1PodSpec
+        {
+            Containers = [K8s.Container()],
+            Volumes =
+            [
+                new V1Volume { Name = "data", PersistentVolumeClaim = new V1PersistentVolumeClaimVolumeSource { ClaimName = "data" } },
+                new V1Volume { Name = "scratch", Ephemeral = new V1EphemeralVolumeSource { VolumeClaimTemplate = new V1PersistentVolumeClaimTemplate() } },
+            ],
+        };
+
+        Assert.Equal(["data", "web-1-scratch"], RelationshipResolver.ScanPersistentVolumeClaimNames(spec, "web-1"));
+        Assert.Empty(RelationshipResolver.ScanStandaloneVolumes(spec));
+    }
+
+    /// <summary>#53: an emptyDir that only an init container (or a native sidecar) writes.</summary>
+    [Fact]
+    public void Mounting_containers_include_init_containers()
+    {
+        var spec = new V1PodSpec
+        {
+            InitContainers =
+            [
+                new V1Container { Name = "seed", VolumeMounts = [new V1VolumeMount { Name = "cache", MountPath = "/seed" }] },
+                new V1Container { Name = "log-shipper", RestartPolicy = "Always", VolumeMounts = [new V1VolumeMount { Name = "cache", MountPath = "/logs" }] },
+            ],
+            Containers = [new V1Container { Name = "app", VolumeMounts = [new V1VolumeMount { Name = "cache", MountPath = "/cache" }] }],
+        };
+
+        Assert.Equal(["seed", "log-shipper", "app"], RelationshipResolver.MountingContainers(spec, "cache"));
     }
 
     [Fact]
