@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Eye, EyeOff, Loader2 } from 'lucide-react'
 import type { SecretNodeData } from '@/api/types'
-import { revealSecret } from '@/api/client'
+import { HttpError, revealSecret } from '@/api/client'
+import { useFeatureStore } from '@/api/featureStore'
 import { Section, Row, KeyValueList } from './shared'
 import { Button } from '@/components/ui/button'
 
@@ -11,6 +12,10 @@ export function SecretDetails({ data }: { data: unknown }) {
   const [revealed, setRevealed] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Off until the backend says otherwise (Features:SecretReveal, off by default).
+  const features = useFeatureStore((s) => s.features)
+  const loadFeatures = useFeatureStore((s) => s.load)
+  const canReveal = features?.secretReveal === true
 
   async function toggleReveal(key: string) {
     if (revealed.has(key)) {
@@ -28,8 +33,11 @@ export function SecretDetails({ data }: { data: unknown }) {
       try {
         const res = await revealSecret(d.namespace, d.label)
         setValues(res.keys)
-      } catch {
-        setError('Failed to reveal secret. It may have been deleted.')
+      } catch (e) {
+        // 404 is either a deleted Secret or reveal turned off since the flags were
+        // loaded (backend restarted with a new setting): reload them to tell which.
+        const disabled = e instanceof HttpError && e.status === 404 && (await loadFeatures())?.secretReveal === false
+        setError(disabled ? null : 'Failed to reveal secret. It may have been deleted.')
         setLoading(false)
         return
       }
@@ -45,36 +53,43 @@ export function SecretDetails({ data }: { data: unknown }) {
         <Row label="Type" value={d.type} />
       </Section>
 
-      <Section title={`Keys (${d.keys.length}) · Values hidden by default`}>
+      <Section title={canReveal ? `Keys (${d.keys.length}) · Values hidden by default` : `Keys (${d.keys.length})`}>
         <div className="space-y-1.5">
           {d.keys.map((key) => (
             <div key={key} className="flex items-center justify-between gap-2 rounded-md border border-border px-2 py-1.5">
               <div className="min-w-0 flex-1">
                 <div className="font-mono text-xs text-foreground">{key}</div>
-                {revealed.has(key) && values && (
+                {canReveal && revealed.has(key) && values && (
                   <div className="mt-0.5 truncate break-all font-mono text-[11px] text-amber-400" title={values[key]}>
                     {values[key]}
                   </div>
                 )}
               </div>
-              <button
-                onClick={() => toggleReveal(key)}
-                className="shrink-0 rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
-                title={revealed.has(key) ? 'Hide value' : 'Reveal value'}
-              >
-                {loading && !values ? (
-                  <Loader2 size={14} className="animate-spin" />
-                ) : revealed.has(key) ? (
-                  <EyeOff size={14} />
-                ) : (
-                  <Eye size={14} />
-                )}
-              </button>
+              {canReveal && (
+                <button
+                  onClick={() => toggleReveal(key)}
+                  className="shrink-0 rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                  title={revealed.has(key) ? 'Hide value' : 'Reveal value'}
+                >
+                  {loading && !values ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : revealed.has(key) ? (
+                    <EyeOff size={14} />
+                  ) : (
+                    <Eye size={14} />
+                  )}
+                </button>
+              )}
             </div>
           ))}
         </div>
+        {features && !canReveal && (
+          <div className="mt-2 text-xs text-muted-foreground">
+            Showing values is turned off on this server (<code className="font-mono">Features:SecretReveal</code>).
+          </div>
+        )}
         {error && <div className="mt-2 text-xs text-destructive">{error}</div>}
-        {values && (
+        {canReveal && values && (
           <Button
             variant="ghost"
             size="sm"

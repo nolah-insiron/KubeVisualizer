@@ -1,10 +1,11 @@
 # Read-only, cluster-wide: the tool's whole purpose is visualizing every namespace.
 # Note: this grants full read access to Secret objects (get/list/watch), because the
 # k8s API has no way to restrict a role to "keys only, not values" - the redaction
-# (never returning values in the graph payload) and the explicit reveal endpoint are
-# both enforced entirely in application code, not by RBAC. Anyone who can reach this
-# ClusterRole's bound identity - or this app's HTTP endpoints - can read every Secret
-# in the cluster. See README's Security section before deploying to a shared cluster.
+# (never returning values in the graph payload) and the explicit reveal endpoint
+# (off unless Features__SecretReveal=true) are both enforced entirely in application
+# code, not by RBAC. Anyone who can reach this ClusterRole's bound identity - or, with
+# reveal on, this app's HTTP endpoints - can read every Secret in the cluster. See
+# README's Security section before deploying to a shared cluster.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:

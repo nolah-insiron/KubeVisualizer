@@ -14,7 +14,7 @@ source of truth.
 
 ![Graph overview](docs/screenshots/graph-overview.png)
 ![Pod details panel](docs/screenshots/pod-details.png)
-![Secret reveal](docs/screenshots/secret-reveal.png)
+![Secret reveal (optional, off by default)](docs/screenshots/secret-reveal.png)
 
 ## Architecture
 
@@ -122,11 +122,46 @@ How it behaves:
 - Signing in sets an `HttpOnly`, `SameSite=Strict` session cookie (`Secure` over
   HTTPS), valid for 7 days and renewed while you use the app. "Sign out" in the
   toolbar ends it.
-- Everything needs a session - the REST API, the live-update hub and the Secret reveal
-  endpoint - except `/api/auth/*`, the `/healthz/*` probes and the static frontend files.
+- Everything needs a session - the REST API, the live-update hub and, when turned on,
+  the [Secret reveal](#secret-reveal) endpoint - except `/api/auth/*`, the `/healthz/*`
+  probes and the static frontend files.
 - Login attempts are limited to 10 per minute per client address.
 - To rotate the token, change the Secret / setting and restart: all existing sessions
   become invalid, because the cookie encryption key is derived from the token.
+
+## Secret reveal
+
+The details panel of a Secret always lists its key names. Showing the **values** (the
+eye icon next to each key) is a separate feature, and it is **off by default**: the
+reveal endpoint (`GET /api/resources/secret/{ns}/{name}/reveal`) then doesn't exist
+(`404`), the app never reads a Secret's values from the cluster, and the panel shows
+no eye icons.
+
+To turn it on, set the configuration key `Features:SecretReveal` (environment variable
+`Features__SecretReveal`) to `true` and restart the backend. Any other value, or none,
+keeps it off.
+
+- **Local development** - from `backend/`:
+
+  ```bash
+  dotnet user-secrets set Features:SecretReveal true
+  ```
+
+  or set `$env:Features__SecretReveal = 'true'` before `./start.ps1`.
+- **In a cluster** - uncomment the `Features__SecretReveal` entry in
+  `k8s/base/deployment.yaml`, or add it to the container's `env` from an overlay, then
+  re-apply. A quick test without changing the manifests:
+
+  ```bash
+  kubectl -n kube-visualizer set env deploy/kube-visualizer Features__SecretReveal=true
+  ```
+
+  (Undo with `Features__SecretReveal-` in place of `=true`. The next
+  `kubectl apply -k` also removes it.)
+
+The backend logs at startup whether reveal is on. With it on, a signed-in user can read
+every Secret the ServiceAccount can read: see the
+[security note on Secrets](#security-note-on-secrets) before you turn it on.
 
 ## Running locally
 
@@ -373,16 +408,23 @@ escalation, all Linux capabilities dropped and the `RuntimeDefault` seccomp prof
 
 Both are unauthenticated and answer `200 Healthy` or `503 Unhealthy`.
 
-**Security note on Secrets**: Kubernetes RBAC can't restrict a role to "read key
-names but not values" - that distinction exists only in this app's code. The graph
-API never includes Secret values, and the only endpoint that decodes them
-(`GET /api/resources/secret/{ns}/{name}/reveal`) is called solely by the UI's
-explicit per-key "Reveal" button. Whoever holds the admin token can therefore reveal
-any Secret the ServiceAccount can read - i.e. every Secret in the cluster - so treat
-the token like cluster-admin credentials. The login is a deliberately small extra
-layer (one static token, no accounts, no MFA), not a reason to expose the app
-publicly: keep it on your internal network, and that goes for the homelab overlay's
-Ingress host too.
+### Security note on Secrets
+
+Kubernetes RBAC can't restrict a role to "read key names but not values" - that
+distinction exists only in this app's code. The graph API never includes Secret
+values, and the only endpoint that decodes them
+(`GET /api/resources/secret/{ns}/{name}/reveal`) is off by default
+(see [Secret reveal](#secret-reveal)). The ServiceAccount itself can still read every
+Secret in the cluster, so the pod's identity is sensitive either way.
+
+With reveal on, the endpoint is called solely by the UI's explicit per-key "Reveal"
+button, and whoever holds the admin token can reveal any Secret the ServiceAccount can
+read - i.e. every Secret in the cluster - so treat the token like cluster-admin
+credentials. Leave reveal off unless you need to read values from the UI.
+
+The login is a deliberately small extra layer (one static token, no accounts, no MFA),
+not a reason to expose the app publicly: keep it on your internal network, and that
+goes for the homelab overlay's Ingress host too.
 
 ## Using it
 
@@ -392,7 +434,8 @@ Ingress host too.
   chain, e.g. Jobs, keeps its neighbours connected), search (`⌘K`), fit-view, reset layout, refresh, a live
   connection indicator, and sign out.
 - **Click any node** to open its details panel on the right. Secrets always show
-  keys only; click the eye icon next to a key to fetch and reveal that value.
+  keys only. If [Secret reveal](#secret-reveal) is turned on, click the eye icon next
+  to a key to fetch and reveal that value.
 - **Drag nodes** to rearrange them. A dragged node keeps its place across live
   updates and reloads (stored in this browser's localStorage, per node id); the
   toolbar's **Reset layout** button forgets all of them and returns to the auto-layout.

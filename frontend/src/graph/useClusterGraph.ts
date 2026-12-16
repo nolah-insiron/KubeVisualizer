@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { fetchClusterGraph } from '@/api/client'
 import { connectClusterHub } from '@/api/signalr'
+import { useFeatureStore } from '@/api/featureStore'
 import { useGraphStore } from './graphStore'
 import { useUiStore } from './uiStore'
 import { useAuthStore } from '@/auth/authStore'
@@ -16,6 +17,9 @@ export function useClusterGraph() {
   const [error, setError] = useState<string | null>(null)
 
   const refresh = useCallback(() => {
+    // The flags change only with a backend restart, so loading them with the graph (on
+    // mount and on the toolbar's refresh) is enough.
+    void useFeatureStore.getState().load()
     fetchClusterGraph()
       .then((graph) => {
         loadGraph(graph)
