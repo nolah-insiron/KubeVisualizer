@@ -47,6 +47,12 @@ spec:
                   name: kube-visualizer-auth
                   key: token
                   optional: true
+            # Secret reveal (the per-key "Reveal" button) is off unless this is "true":
+            # off, the app never returns a Secret's values. Signed-in users with it on can
+            # read every Secret in the cluster. To turn it on, uncomment (or patch it in
+            # from an overlay):
+            # - name: Features__SecretReveal
+            #   value: "true"
           ports:
             - containerPort: 8080
           # ready: initial cluster state loaded and no watch failing for over 2 minutes.

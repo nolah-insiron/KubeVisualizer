@@ -55,8 +55,12 @@ and cross-target `$TARGETARCH` - keep it that way so the arm64 image never needs
 `ClusterWatchService` (`RebuildAndBroadcastAsync`, `internal` for the tests, with a
 hand-written recording hub), how an informer treats a kind the cluster does not serve
 (`Informer`, also `internal`, driven with fake list/watch delegates), the hand-written
-CRD models (`CustomResourceTests`, from JSON manifests) and the kubeconfig lookup (`KubeClientFactory.BuildConfig`,
-which takes the environment as a lookup function, so tests never touch the real one).
+CRD models (`CustomResourceTests`, from JSON manifests), the kubeconfig lookup (`KubeClientFactory.BuildConfig`,
+which takes the environment as a lookup function, so tests never touch the real one)
+and the `Features:SecretReveal` flag (`SecretRevealTests`: the real endpoint mapping on
+a loopback Kestrel, without auth, with a Kubernetes client whose HTTP calls end in a
+recording `DelegatingHandler`, so it proves that reveal off means no Secret read; the
+fake response must set `RequestMessage` or the client throws).
 Fixtures are `k8s.Models` objects
 built with the factories in `backend.Tests/K8s.cs` and loaded into a `ClusterSnapshot`
 via `K8s.Snapshot(...)`; when adding a resource kind or relation, extend those and add
@@ -84,6 +88,11 @@ headers. Check changes with
 **Admin token**: without `Auth:Token` (min. 20 chars) nobody can log in. For local
 dev run `dotnet user-secrets set Auth:Token '<token>'` in `backend/` once, or set
 `$env:Auth__Token`.
+
+**Secret reveal**: off unless `Features:SecretReveal` is `true`. To test the reveal
+button locally run `dotnet user-secrets set Features:SecretReveal true` in `backend/`,
+or set `$env:Features__SecretReveal = 'true'`. In `k8s/base/deployment.yaml` the env
+var is only a commented example, so a deployment keeps it off.
 
 **Kubeconfig**: the backend needs a working `kubectl` context locally or, when running
 in-cluster, the standard ServiceAccount environment. Off-cluster,
@@ -177,8 +186,10 @@ across graph rebuilds. `Relation` on an edge is one of `owns`/`selects`/`routes`
    (`Endpoints/ClusterEndpoints.cs`) never rebuild or touch the k8s API — except
    `GET /api/resources/secret/{ns}/{name}/reveal`, the **only** endpoint that reads
    live from the cluster and returns decoded Secret values, called solely by the
-   UI's explicit per-key reveal button. Secret values never appear anywhere else
-   (not in `SecretNodeData`, not in the graph payload).
+   UI's explicit per-key reveal button. It is mapped only when
+   `Features:SecretReveal` is `true` (off by default, see Feature flags below).
+   Secret values never appear anywhere else (not in `SecretNodeData`, not in the
+   graph payload).
 6. `Hubs/ClusterHub.cs` is a read-only push channel (`GraphSnapshot` on connect,
    then `NodesUpserted`/`NodesRemoved`/`EdgesUpserted`/`EdgesRemoved`) — no
    client-to-server hub methods exist.
@@ -205,6 +216,21 @@ On the frontend `auth/authStore.ts` holds the session status from
 `GET /api/auth/status`; `App.tsx` renders `auth/LoginPage.tsx` instead of the graph
 unless it is `authenticated`. A `401` from REST or a dropped hub connection triggers
 a status re-check, and leaving the authenticated state resets the graph store.
+
+### Feature flags (`backend/Features/`, `frontend/src/api/featureStore.ts`)
+
+`FeatureFlags` is read once at startup from the `Features` configuration section
+(env vars `Features__*`) and registered as a singleton. Every flag is **off unless set
+to `true`**: a missing value or one that is not a boolean means off (fail closed), and
+a change needs a restart. Today there is one flag, `Features:SecretReveal`. Off, the
+reveal endpoint is not mapped at all, so nothing in the app reads a Secret's values.
+`Program.cs` logs its state at startup. `GET /api/features` (behind auth, like
+everything else) returns the flags. The frontend's `featureStore` loads them with the
+graph (`useClusterGraph`'s refresh) and treats them as off until they have loaded.
+`SecretDetails.tsx` shows the eye buttons only with `secretReveal` on. A reveal `404`
+reloads the flags, to tell a deleted Secret from reveal being turned off since.
+Keep new flags off by default, and gate them in the backend (not mapped or not run),
+not only in the UI.
 
 ### Frontend pipeline (`frontend/src/`)
 

@@ -1,6 +1,7 @@
 using k8s;
 using KubeVisualizer.Api.Auth;
 using KubeVisualizer.Api.Endpoints;
+using KubeVisualizer.Api.Features;
 using KubeVisualizer.Api.Graph;
 using KubeVisualizer.Api.Hubs;
 using KubeVisualizer.Api.Kubernetes;
@@ -35,6 +36,7 @@ builder.Services.AddHealthChecks().AddCheck<ClusterSyncHealthCheck>("cluster-syn
 builder.Services.AddHostedService<ClusterWatchService>();
 builder.Services.AddSignalR();
 builder.Services.AddAdminAuth();
+builder.Services.AddSingleton(FeatureFlags.FromConfiguration(builder.Configuration));
 
 builder.Services.AddCors(options =>
 {
@@ -71,8 +73,14 @@ if (!app.Services.GetRequiredService<AdminToken>().IsConfigured)
         AdminToken.MinLength);
 }
 
+var features = app.Services.GetRequiredService<FeatureFlags>();
+app.Logger.LogInformation(
+    features.SecretReveal
+        ? "Secret reveal: enabled (Features:SecretReveal=true) - signed-in users can read every Secret the ServiceAccount can read."
+        : "Secret reveal: disabled. Set Features:SecretReveal=true (env var Features__SecretReveal) to enable it.");
+
 app.MapAuthEndpoints();
-app.MapClusterEndpoints();
+app.MapClusterEndpoints(features);
 
 // Probes, unauthenticated. live = the process answers (restarting the pod would not fix
 // an unreachable API server); ready = the graph is loaded and its watches are working.
